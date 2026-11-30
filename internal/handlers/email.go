@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/service"
 	"org.banana.project/api/internal/sheets"
@@ -40,11 +41,12 @@ func NewEmailReceiptHandler(s *service.EmailReceiptService, logger *zap.Logger) 
 // @Router       /api/v1/email-receipts/sync [post]
 func (h *EmailReceiptHandler) Sync(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 
 	var req service.EmailReceiptSyncRequest
 	if r.Body != nil && r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-			h.logger.Error("failed to decode email receipt sync request", zap.Error(err))
+			log.Error("failed to decode email receipt sync request", zap.Error(err))
 			http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 			return
 		}
@@ -53,14 +55,22 @@ func (h *EmailReceiptHandler) Sync(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.Sync(ctx, req)
 	if err != nil {
 		if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "must be") {
-			h.logger.Warn("email receipt sync validation failed", zap.Error(err))
+			log.Warn("email receipt sync validation failed", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("email receipt sync failed", zap.Error(err))
+		log.Error("email receipt sync failed", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to sync email receipts: %v", err), http.StatusInternalServerError)
 		return
 	}
+
+	log.Info("email receipts sync completed",
+		zap.String("event", "email_receipts_sync_completed"),
+		zap.Int("fetched", result.Fetched),
+		zap.Int("imported", result.Imported),
+		zap.Int("skipped", result.Skipped),
+		zap.Int("errors", result.Errors),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -85,6 +95,7 @@ func (h *EmailReceiptHandler) Sync(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/email-receipts [get]
 func (h *EmailReceiptHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 
 	var from, to *time.Time
 	if v := strings.TrimSpace(r.URL.Query().Get("from")); v != "" {
@@ -107,7 +118,7 @@ func (h *EmailReceiptHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	receipts, err := h.service.List(ctx, from, to)
 	if err != nil {
-		h.logger.Error("failed to list email receipts", zap.Error(err))
+		log.Error("failed to list email receipts", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Internal error: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -135,6 +146,7 @@ func (h *EmailReceiptHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/email-receipts/summary [get]
 func (h *EmailReceiptHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 
 	var from, to *time.Time
 	if v := strings.TrimSpace(r.URL.Query().Get("from")); v != "" {
@@ -159,11 +171,11 @@ func (h *EmailReceiptHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	summary, err := h.service.GetRevenueSummary(ctx, from, to, interval)
 	if err != nil {
 		if strings.Contains(err.Error(), "invalid") {
-			h.logger.Warn("invalid revenue summary request", zap.Error(err))
+			log.Warn("invalid revenue summary request", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("failed to get revenue summary", zap.Error(err))
+		log.Error("failed to get revenue summary", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Internal error: %v", err), http.StatusInternalServerError)
 		return
 	}

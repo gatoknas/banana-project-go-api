@@ -8,6 +8,7 @@ import (
 
 	"go.uber.org/zap"
 	"org.banana.project/api/internal/auth"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -52,60 +53,61 @@ func NewAuthHandler(us *service.UserService, logger *zap.Logger) *AuthHandler {
 // @Router       /login [post]
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	var req LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode login request", zap.Error(err))
+		log.Error("failed to decode login request", zap.Error(err))
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
 
 	username := strings.ToLower(strings.TrimSpace(req.Username))
 	if username == "" {
-		h.logger.Warn("login attempt with empty username")
+		log.Warn("login attempt with empty username")
 		http.Error(w, "Username is required", http.StatusBadRequest)
 		return
 	}
 
 	user, err := h.userService.GetUserByUsername(ctx, username)
 	if err == sql.ErrNoRows {
-		h.logger.Warn("login failed: user not found", zap.String("username", username))
+		log.Warn("login failed: user not found", zap.String("username", username))
 		http.Error(w, "Invalid credentials", http.StatusUnauthorized)
 		return
 	} else if err != nil {
-		h.logger.Error("failed to query user on login", zap.String("username", username), zap.Error(err))
+		log.Error("failed to query user on login", zap.String("username", username), zap.Error(err))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	if !user.IsActive {
-		h.logger.Warn("login failed: user is inactive", zap.String("username", username))
+		log.Warn("login failed: user is inactive", zap.String("username", username))
 		http.Error(w, "Account is disabled", http.StatusForbidden)
 		return
 	}
 
 	valid, err := auth.VerifyPassword(req.Password, user.PasswordHash)
 	if err != nil {
-		h.logger.Error("failed to verify password hash", zap.String("username", username), zap.Error(err))
+		log.Error("failed to verify password hash", zap.String("username", username), zap.Error(err))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	if !valid {
-		h.logger.Warn("login failed: invalid password", zap.String("username", username))
+		log.Warn("login failed: invalid password", zap.String("username", username))
 		http.Error(w, "Invalid credentials", http.StatusUnauthorized)
 		return
 	}
 
 	token, err := auth.GenerateToken(user.ID, user.Username, user.Role)
 	if err != nil {
-		h.logger.Error("failed to generate token", zap.Error(err), zap.String("username", username))
+		log.Error("failed to generate token", zap.Error(err), zap.String("username", username))
 		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
 		return
 	}
 
 	refreshToken, err := auth.GenerateRefreshToken(user.ID, user.Username, user.Role)
 	if err != nil {
-		h.logger.Error("failed to generate refresh token", zap.Error(err), zap.String("username", username))
+		log.Error("failed to generate refresh token", zap.Error(err), zap.String("username", username))
 		http.Error(w, "Failed to generate refresh token", http.StatusInternalServerError)
 		return
 	}
@@ -116,7 +118,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Token:        token,
 		RefreshToken: refreshToken,
 	}); err != nil {
-		h.logger.Error("failed to encode login response", zap.Error(err))
+		log.Error("failed to encode login response", zap.Error(err))
 	}
 }
 
@@ -132,9 +134,11 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 // @Failure      401          {string}  string "Unauthorized: invalid refresh token"
 // @Router       /refresh [post]
 func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	var req RefreshRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode refresh request", zap.Error(err))
+		log.Error("failed to decode refresh request", zap.Error(err))
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
@@ -146,15 +150,15 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 
 	claims, err := auth.ValidateToken(req.RefreshToken)
 	if err != nil || claims.TokenType != "refresh" {
-		h.logger.Warn("invalid refresh token attempt")
+		log.Warn("invalid refresh token attempt")
 		http.Error(w, "Invalid refresh token", http.StatusUnauthorized)
 		return
 	}
 
 	// Optionally check if the user is still active here
-	user, err := h.userService.GetUserByUsername(r.Context(), claims.Username)
+	user, err := h.userService.GetUserByUsername(ctx, claims.Username)
 	if err != nil || !user.IsActive {
-		h.logger.Warn("refresh failed: user inactive or not found", zap.String("username", claims.Username))
+		log.Warn("refresh failed: user inactive or not found", zap.String("username", claims.Username))
 		http.Error(w, "User inactive or not found", http.StatusUnauthorized)
 		return
 	}
@@ -177,6 +181,6 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 		Token:        newToken,
 		RefreshToken: newRefreshToken,
 	}); err != nil {
-		h.logger.Error("failed to encode refresh response", zap.Error(err))
+		log.Error("failed to encode refresh response", zap.Error(err))
 	}
 }

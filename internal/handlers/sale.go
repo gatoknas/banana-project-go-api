@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/service"
 )
@@ -41,9 +42,10 @@ func NewSaleHandler(s *service.SaleService, logger *zap.Logger) *SaleHandler {
 // @Router       /api/v1/sales [post]
 func (h *SaleHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	var req service.SaleRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode sale request", zap.Error(err))
+		log.Error("failed to decode sale request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
@@ -51,14 +53,23 @@ func (h *SaleHandler) Create(w http.ResponseWriter, r *http.Request) {
 	saleID, err := h.service.CreateSale(ctx, req)
 	if err != nil {
 		if err.Error() == "sale must have at least one item" || strings.Contains(err.Error(), "not found") {
-			h.logger.Warn("failed to create sale due to validation", zap.Error(err))
+			log.Warn("failed to create sale due to validation", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("failed to process sale", zap.Error(err))
+		log.Error("failed to process sale", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to process sale: %v", err), http.StatusInternalServerError)
 		return
 	}
+
+	log.Info("database record inserted",
+		zap.String("event", "db_insert_success"),
+		zap.String("entity", "sale"),
+		zap.Int64("id", saleID),
+		zap.Int64("user_id", req.UserID),
+		zap.String("payment_method", req.PaymentMethod),
+		zap.Int("items_count", len(req.Items)),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -67,7 +78,7 @@ func (h *SaleHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Message: "Sale processed successfully",
 		SaleID:  saleID,
 	}); err != nil {
-		h.logger.Error("failed to encode sale response", zap.Error(err))
+		log.Error("failed to encode sale response", zap.Error(err))
 	}
 }
 
@@ -89,6 +100,7 @@ func (h *SaleHandler) Create(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/sales [get]
 func (h *SaleHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	query := r.URL.Query()
 
 	var filter models.SaleFilter
@@ -144,14 +156,14 @@ func (h *SaleHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.ListSales(ctx, filter)
 	if err != nil {
-		h.logger.Error("failed to list sales", zap.Error(err))
+		log.Error("failed to list sales", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to list sales: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		h.logger.Error("failed to encode sales list response", zap.Error(err))
+		log.Error("failed to encode sales list response", zap.Error(err))
 	}
 }
 
@@ -169,6 +181,7 @@ func (h *SaleHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/sales/{id} [get]
 func (h *SaleHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
@@ -182,14 +195,14 @@ func (h *SaleHandler) Get(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Sale not found", http.StatusNotFound)
 			return
 		}
-		h.logger.Error("failed to get sale by ID", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to get sale by ID", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to get sale: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(sale); err != nil {
-		h.logger.Error("failed to encode sale detail response", zap.Error(err))
+		log.Error("failed to encode sale detail response", zap.Error(err))
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/repository"
 	"org.banana.project/api/internal/sheets"
@@ -61,6 +62,7 @@ func NewEmailReceiptService(
 
 // Sync fetches and ingests receipts from Google Sheets in paginated chunks.
 func (s *EmailReceiptService) Sync(ctx context.Context, req EmailReceiptSyncRequest) (SyncResult, error) {
+	log := middleware.LoggerWithTrace(ctx, s.logger)
 	if s.sheetsReader == nil {
 		return SyncResult{}, fmt.Errorf("google sheets integration is not configured")
 	}
@@ -87,7 +89,7 @@ func (s *EmailReceiptService) Sync(ctx context.Context, req EmailReceiptSyncRequ
 
 		rows, err := s.sheetsReader.FetchChunk(ctx, s.spreadsheetID, s.sheetName, startRow, s.chunkSize)
 		if err != nil {
-			s.logger.Error("failed to fetch sheet chunk",
+			log.Error("failed to fetch sheet chunk",
 				zap.Int("startRow", startRow),
 				zap.Error(err),
 			)
@@ -103,7 +105,7 @@ func (s *EmailReceiptService) Sync(ctx context.Context, req EmailReceiptSyncRequ
 		for idx, row := range rows {
 			receipt, parseErr := sheets.ParseRow(row)
 			if parseErr != nil {
-				s.logger.Warn("sheet row parsed with errors",
+				log.Warn("sheet row parsed with errors",
 					zap.Int("row", startRow+idx),
 					zap.Error(parseErr),
 				)
@@ -125,7 +127,7 @@ func (s *EmailReceiptService) Sync(ctx context.Context, req EmailReceiptSyncRequ
 
 			inserted, err := s.repo.UpsertByMessageID(ctx, receipt)
 			if err != nil {
-				s.logger.Error("failed to persist sheet receipt",
+				log.Error("failed to persist sheet receipt",
 					zap.String("messageId", receipt.MessageID),
 					zap.Error(err),
 				)
@@ -135,6 +137,12 @@ func (s *EmailReceiptService) Sync(ctx context.Context, req EmailReceiptSyncRequ
 
 			if inserted {
 				result.Imported++
+				log.Info("database record inserted",
+					zap.String("event", "db_insert_success"),
+					zap.String("entity", "email_receipt"),
+					zap.String("message_id", receipt.MessageID),
+					zap.Float64p("amount", receipt.Amount),
+				)
 			} else {
 				result.Skipped++
 			}

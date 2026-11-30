@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -34,15 +35,16 @@ func NewUnitOfMeasureHandler(s *service.UnitOfMeasureService, logger *zap.Logger
 // @Router       /api/v1/units-of-measure [get]
 func (h *UnitOfMeasureHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	units, err := h.service.ListUnits(ctx)
 	if err != nil {
-		h.logger.Error("failed to list units of measure", zap.Error(err))
+		log.Error("failed to list units of measure", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to query units of measure: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(units); err != nil {
-		h.logger.Error("failed to encode units of measure response", zap.Error(err))
+		log.Error("failed to encode units of measure response", zap.Error(err))
 	}
 }

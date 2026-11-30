@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -38,9 +39,10 @@ func NewSupplierHandler(s *service.SupplierService, logger *zap.Logger) *Supplie
 // @Router       /api/v1/suppliers [post]
 func (h *SupplierHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	var req service.SupplierRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode supplier request", zap.Error(err))
+		log.Error("failed to decode supplier request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
@@ -48,7 +50,7 @@ func (h *SupplierHandler) Create(w http.ResponseWriter, r *http.Request) {
 	id, err := h.service.CreateSupplier(ctx, req)
 	if err != nil {
 		if errors.Is(err, service.ErrCompanyNameRequired) || errors.Is(err, service.ErrPhoneRequired) {
-			h.logger.Warn("supplier creation validation failed", zap.Error(err))
+			log.Warn("supplier creation validation failed", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
@@ -57,14 +59,21 @@ func (h *SupplierHandler) Create(w http.ResponseWriter, r *http.Request) {
 			if req.TaxID != nil {
 				taxIDVal = *req.TaxID
 			}
-			h.logger.Warn("supplier creation conflict: tax_id exists", zap.String("tax_id", taxIDVal))
+			log.Warn("supplier creation conflict: tax_id exists", zap.String("tax_id", taxIDVal))
 			http.Error(w, "Conflict: tax_id already registered", http.StatusConflict)
 			return
 		}
-		h.logger.Error("failed to create supplier", zap.Error(err))
+		log.Error("failed to create supplier", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to create supplier: %v", err), http.StatusInternalServerError)
 		return
 	}
+
+	log.Info("database record inserted",
+		zap.String("event", "db_insert_success"),
+		zap.String("entity", "supplier"),
+		zap.Int64("id", id),
+		zap.String("company_name", req.CompanyName),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -73,7 +82,7 @@ func (h *SupplierHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Message: "Supplier created successfully",
 		ID:      id,
 	}); err != nil {
-		h.logger.Error("failed to encode supplier creation response", zap.Error(err))
+		log.Error("failed to encode supplier creation response", zap.Error(err))
 	}
 }
 
@@ -89,18 +98,19 @@ func (h *SupplierHandler) Create(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/suppliers [get]
 func (h *SupplierHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	search := r.URL.Query().Get("search")
 
 	suppliers, err := h.service.ListSuppliers(ctx, search)
 	if err != nil {
-		h.logger.Error("failed to list suppliers", zap.Error(err))
+		log.Error("failed to list suppliers", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to query suppliers: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(suppliers); err != nil {
-		h.logger.Error("failed to encode suppliers list response", zap.Error(err))
+		log.Error("failed to encode suppliers list response", zap.Error(err))
 	}
 }
 
@@ -118,6 +128,7 @@ func (h *SupplierHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/suppliers/{id} [get]
 func (h *SupplierHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
@@ -131,14 +142,14 @@ func (h *SupplierHandler) Get(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Not found: supplier not found", http.StatusNotFound)
 			return
 		}
-		h.logger.Error("failed to get supplier", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to get supplier", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to retrieve supplier: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(supplier); err != nil {
-		h.logger.Error("failed to encode supplier response", zap.Error(err))
+		log.Error("failed to encode supplier response", zap.Error(err))
 	}
 }
 
@@ -159,6 +170,7 @@ func (h *SupplierHandler) Get(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/suppliers/{id} [put]
 func (h *SupplierHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
@@ -168,7 +180,7 @@ func (h *SupplierHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	var req service.SupplierRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode supplier update request", zap.Error(err))
+		log.Error("failed to decode supplier update request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
@@ -186,7 +198,7 @@ func (h *SupplierHandler) Update(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Conflict: tax_id already registered", http.StatusConflict)
 			return
 		}
-		h.logger.Error("failed to update supplier", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to update supplier", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to update supplier: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -197,7 +209,7 @@ func (h *SupplierHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Message: "Supplier updated successfully",
 		ID:      id,
 	}); err != nil {
-		h.logger.Error("failed to encode supplier update response", zap.Error(err))
+		log.Error("failed to encode supplier update response", zap.Error(err))
 	}
 }
 
@@ -216,6 +228,7 @@ func (h *SupplierHandler) Update(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/suppliers/{id} [delete]
 func (h *SupplierHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
@@ -232,7 +245,7 @@ func (h *SupplierHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Conflict: cannot delete supplier with associated purchases", http.StatusConflict)
 			return
 		}
-		h.logger.Error("failed to delete supplier", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to delete supplier", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to delete supplier: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -243,6 +256,6 @@ func (h *SupplierHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		Message: "Supplier deleted successfully",
 		ID:      id,
 	}); err != nil {
-		h.logger.Error("failed to encode supplier deletion response", zap.Error(err))
+		log.Error("failed to encode supplier deletion response", zap.Error(err))
 	}
 }

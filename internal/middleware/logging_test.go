@@ -43,6 +43,70 @@ func TestGetTraceID(t *testing.T) {
 	}
 }
 
+func TestLoggerWithTrace(t *testing.T) {
+	tests := []struct {
+		name         string
+		ctx          context.Context
+		nilLogger    bool
+		wantTraceID  string
+		wantLogged   bool
+	}{
+		{
+			name:        "nil logger safely returns nop logger",
+			ctx:         context.WithValue(context.Background(), TraceIDContextKey, "trace-123"),
+			nilLogger:   true,
+			wantTraceID: "",
+			wantLogged:  false,
+		},
+		{
+			name:        "context without trace_id returns original logger",
+			ctx:         context.Background(),
+			nilLogger:   false,
+			wantTraceID: "",
+			wantLogged:  true,
+		},
+		{
+			name:        "context with trace_id enriches logger with trace_id field",
+			ctx:         context.WithValue(context.Background(), TraceIDContextKey, "corr-uuid-999"),
+			nilLogger:   false,
+			wantTraceID: "corr-uuid-999",
+			wantLogged:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, recorded := observer.New(zap.InfoLevel)
+			baseLogger := zap.New(core)
+			if tt.nilLogger {
+				baseLogger = nil
+			}
+
+			enriched := LoggerWithTrace(tt.ctx, baseLogger)
+			if enriched == nil {
+				t.Fatalf("LoggerWithTrace() returned nil logger")
+			}
+
+			enriched.Info("database record inserted", zap.String("event", "db_insert_success"))
+			logs := recorded.All()
+			if !tt.wantLogged {
+				if len(logs) != 0 {
+					t.Fatalf("expected 0 logs for nop logger, got %d", len(logs))
+				}
+				return
+			}
+
+			if len(logs) != 1 {
+				t.Fatalf("expected 1 log entry, got %d", len(logs))
+			}
+			gotTrace, _ := logs[0].ContextMap()["trace_id"].(string)
+			if gotTrace != tt.wantTraceID {
+				t.Errorf("log trace_id = %q, want %q", gotTrace, tt.wantTraceID)
+			}
+		})
+	}
+}
+
 func TestRequestLogger(t *testing.T) {
 	tests := []struct {
 		name                 string

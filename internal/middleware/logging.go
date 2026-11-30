@@ -53,6 +53,18 @@ func GetTraceID(ctx context.Context) string {
 	return ""
 }
 
+// LoggerWithTrace returns a child zap.Logger enriched with the trace_id from ctx if present.
+// If logger is nil, it safely returns zap.NewNop().
+func LoggerWithTrace(ctx context.Context, logger *zap.Logger) *zap.Logger {
+	if logger == nil {
+		return zap.NewNop()
+	}
+	if traceID := GetTraceID(ctx); traceID != "" {
+		return logger.With(zap.String("trace_id", traceID))
+	}
+	return logger
+}
+
 // RequestLogger returns an HTTP middleware that extracts or generates an X-Trace-ID,
 // injects it into request context and response headers, measures execution latency,
 // and logs request details via Zap in accordance with our Grafana / Loki observability standard.

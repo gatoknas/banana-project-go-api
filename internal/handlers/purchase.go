@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -38,9 +39,10 @@ func NewPurchaseHandler(s *service.PurchaseService, logger *zap.Logger) *Purchas
 // @Router       /api/v1/purchases [post]
 func (h *PurchaseHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	var req service.PurchaseRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode purchase request", zap.Error(err))
+		log.Error("failed to decode purchase request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
@@ -52,14 +54,22 @@ func (h *PurchaseHandler) Create(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, service.ErrInvalidProductID) ||
 			errors.Is(err, service.ErrInvalidQuantity) ||
 			errors.Is(err, service.ErrInvalidUnitCost) {
-			h.logger.Warn("purchase validation failed", zap.Error(err))
+			log.Warn("purchase validation failed", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("failed to create purchase", zap.Error(err))
+		log.Error("failed to create purchase", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to create purchase: %v", err), http.StatusInternalServerError)
 		return
 	}
+
+	log.Info("database record inserted",
+		zap.String("event", "db_insert_success"),
+		zap.String("entity", "purchase"),
+		zap.Int64("id", id),
+		zap.Int64("supplier_id", req.SupplierID),
+		zap.Int("items_count", len(req.Items)),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -68,7 +78,7 @@ func (h *PurchaseHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Message: "Purchase registered successfully",
 		ID:      id,
 	}); err != nil {
-		h.logger.Error("failed to encode purchase response", zap.Error(err))
+		log.Error("failed to encode purchase response", zap.Error(err))
 	}
 }
 
@@ -87,6 +97,7 @@ func (h *PurchaseHandler) Create(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/purchases [get]
 func (h *PurchaseHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	query := r.URL.Query()
 
 	var supplierID *int64
@@ -121,14 +132,14 @@ func (h *PurchaseHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	purchases, err := h.service.ListPurchases(ctx, supplierID, fromDate, toDate)
 	if err != nil {
-		h.logger.Error("failed to query purchases", zap.Error(err))
+		log.Error("failed to query purchases", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to query purchases: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(purchases); err != nil {
-		h.logger.Error("failed to encode purchases list response", zap.Error(err))
+		log.Error("failed to encode purchases list response", zap.Error(err))
 	}
 }
 
@@ -146,6 +157,7 @@ func (h *PurchaseHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/purchases/{id} [get]
 func (h *PurchaseHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
@@ -159,14 +171,14 @@ func (h *PurchaseHandler) Get(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Not found: purchase not found", http.StatusNotFound)
 			return
 		}
-		h.logger.Error("failed to retrieve purchase", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to retrieve purchase", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to retrieve purchase: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(purchase); err != nil {
-		h.logger.Error("failed to encode purchase response", zap.Error(err))
+		log.Error("failed to encode purchase response", zap.Error(err))
 	}
 }
 
@@ -186,6 +198,7 @@ func (h *PurchaseHandler) Get(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/purchases/{id} [put]
 func (h *PurchaseHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
@@ -195,7 +208,7 @@ func (h *PurchaseHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	var req service.PurchaseRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode purchase request", zap.Error(err))
+		log.Error("failed to decode purchase request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
@@ -210,11 +223,11 @@ func (h *PurchaseHandler) Update(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, service.ErrInvalidProductID) ||
 			errors.Is(err, service.ErrInvalidQuantity) ||
 			errors.Is(err, service.ErrInvalidUnitCost) {
-			h.logger.Warn("purchase update validation failed", zap.Error(err))
+			log.Warn("purchase update validation failed", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("failed to update purchase", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to update purchase", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to update purchase: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -226,7 +239,7 @@ func (h *PurchaseHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Message: "Purchase updated successfully",
 		ID:      id,
 	}); err != nil {
-		h.logger.Error("failed to encode purchase update response", zap.Error(err))
+		log.Error("failed to encode purchase update response", zap.Error(err))
 	}
 }
 
