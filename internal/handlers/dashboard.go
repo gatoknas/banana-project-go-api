@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -36,17 +37,18 @@ func NewDashboardHandler(s *service.DashboardService, logger *zap.Logger) *Dashb
 // @Router       /api/v1/dashboard/stats [get]
 func (h *DashboardHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	from := r.URL.Query().Get("from")
 	to := r.URL.Query().Get("to")
 
 	stats, err := h.service.GetDashboardStats(ctx, from, to)
 	if err != nil {
 		if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "cannot be after") {
-			h.logger.Warn("invalid dashboard query parameters", zap.Error(err), zap.String("from", from), zap.String("to", to))
+			log.Warn("invalid dashboard query parameters", zap.Error(err), zap.String("from", from), zap.String("to", to))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("failed to retrieve dashboard stats", zap.Error(err))
+		log.Error("failed to retrieve dashboard stats", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Internal server error: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -54,6 +56,6 @@ func (h *DashboardHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(stats); err != nil {
-		h.logger.Error("failed to encode dashboard stats response", zap.Error(err))
+		log.Error("failed to encode dashboard stats response", zap.Error(err))
 	}
 }

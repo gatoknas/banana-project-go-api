@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -37,19 +38,28 @@ func NewUserHandler(s *service.UserService, logger *zap.Logger) *UserHandler {
 // @Router       /api/v1/users [post]
 func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	var req service.UserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode user creation request", zap.Error(err))
+		log.Error("failed to decode user creation request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
 
 	id, err := h.service.CreateUser(ctx, req)
 	if err != nil {
-		h.logger.Warn("user creation failed", zap.Error(err))
+		log.Warn("user creation failed", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 		return
 	}
+
+	log.Info("database record inserted",
+		zap.String("event", "db_insert_success"),
+		zap.String("entity", "user"),
+		zap.Int64("id", id),
+		zap.String("username", req.Username),
+		zap.String("role", req.Role),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -71,9 +81,10 @@ func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/users [get]
 func (h *UserHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	users, err := h.service.ListUsers(ctx)
 	if err != nil {
-		h.logger.Error("failed to list users", zap.Error(err))
+		log.Error("failed to list users", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Internal error: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -96,21 +107,22 @@ func (h *UserHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/users/{id} [get]
 func (h *UserHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		h.logger.Warn("invalid user ID in get request", zap.String("id_str", idStr), zap.Error(err))
+		log.Warn("invalid user ID in get request", zap.String("id_str", idStr), zap.Error(err))
 		http.Error(w, "Bad request: invalid user ID", http.StatusBadRequest)
 		return
 	}
 
 	u, err := h.service.GetUserByID(ctx, id)
 	if err == sql.ErrNoRows {
-		h.logger.Info("user not found", zap.Int64("id", id))
+		log.Info("user not found", zap.Int64("id", id))
 		http.Error(w, "User not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		h.logger.Error("failed to query user", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to query user", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Internal error: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -135,28 +147,29 @@ func (h *UserHandler) Get(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/users/{id} [put]
 func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		h.logger.Warn("invalid user ID in update request", zap.String("id_str", idStr), zap.Error(err))
+		log.Warn("invalid user ID in update request", zap.String("id_str", idStr), zap.Error(err))
 		http.Error(w, "Bad request: invalid user ID", http.StatusBadRequest)
 		return
 	}
 
 	var req service.UserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode user update request", zap.Error(err))
+		log.Error("failed to decode user update request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
 
 	err = h.service.UpdateUser(ctx, id, req)
 	if err == sql.ErrNoRows {
-		h.logger.Info("user not found for update", zap.Int64("id", id))
+		log.Info("user not found for update", zap.Int64("id", id))
 		http.Error(w, "User not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		h.logger.Warn("user update failed", zap.Int64("id", id), zap.Error(err))
+		log.Warn("user update failed", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 		return
 	}
@@ -183,21 +196,22 @@ func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/users/{id} [delete]
 func (h *UserHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		h.logger.Warn("invalid user ID in delete request", zap.String("id_str", idStr), zap.Error(err))
+		log.Warn("invalid user ID in delete request", zap.String("id_str", idStr), zap.Error(err))
 		http.Error(w, "Bad request: invalid user ID", http.StatusBadRequest)
 		return
 	}
 
 	err = h.service.DeleteUser(ctx, id)
 	if err == sql.ErrNoRows {
-		h.logger.Info("user not found for deletion", zap.Int64("id", id))
+		log.Info("user not found for deletion", zap.Int64("id", id))
 		http.Error(w, "User not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		h.logger.Error("failed to delete user", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to delete user", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Internal error: %v", err), http.StatusInternalServerError)
 		return
 	}

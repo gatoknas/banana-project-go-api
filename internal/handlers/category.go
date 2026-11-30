@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -34,15 +35,16 @@ func NewCategoryHandler(s *service.CategoryService, logger *zap.Logger) *Categor
 // @Router       /api/v1/categories [get]
 func (h *CategoryHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	categories, err := h.service.ListCategories(ctx)
 	if err != nil {
-		h.logger.Error("failed to list categories", zap.Error(err))
+		log.Error("failed to list categories", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to query categories: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(categories); err != nil {
-		h.logger.Error("failed to encode categories response", zap.Error(err))
+		log.Error("failed to encode categories response", zap.Error(err))
 	}
 }

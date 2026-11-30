@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/service"
 )
 
@@ -37,9 +38,10 @@ func NewProductHandler(s *service.ProductService, logger *zap.Logger) *ProductHa
 // @Router       /api/v1/products [post]
 func (h *ProductHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	var req service.ProductRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode product request", zap.Error(err))
+		log.Error("failed to decode product request", zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
@@ -47,14 +49,23 @@ func (h *ProductHandler) Create(w http.ResponseWriter, r *http.Request) {
 	id, err := h.service.CreateProduct(ctx, req)
 	if err != nil {
 		if err.Error() == "name is required" {
-			h.logger.Warn("product creation failed: name is required")
+			log.Warn("product creation failed: name is required")
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("failed to create product", zap.Error(err))
+		log.Error("failed to create product", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to create product: %v", err), http.StatusInternalServerError)
 		return
 	}
+
+	log.Info("database record inserted",
+		zap.String("event", "db_insert_success"),
+		zap.String("entity", "product"),
+		zap.Int64("id", id),
+		zap.String("name", req.Name),
+		zap.Int64("category_id", req.CategoryID),
+		zap.Float64("sell_price", req.SellPrice),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -63,7 +74,7 @@ func (h *ProductHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Message: "Product created successfully",
 		ID:      id,
 	}); err != nil {
-		h.logger.Error("failed to encode product creation response", zap.Error(err))
+		log.Error("failed to encode product creation response", zap.Error(err))
 	}
 }
 
@@ -78,16 +89,17 @@ func (h *ProductHandler) Create(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/products [get]
 func (h *ProductHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	products, err := h.service.ListProducts(ctx)
 	if err != nil {
-		h.logger.Error("failed to list products", zap.Error(err))
+		log.Error("failed to list products", zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to query products: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(products); err != nil {
-		h.logger.Error("failed to encode product list response", zap.Error(err))
+		log.Error("failed to encode product list response", zap.Error(err))
 	}
 }
 
@@ -105,28 +117,29 @@ func (h *ProductHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/products/{id} [get]
 func (h *ProductHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		h.logger.Warn("invalid product ID in get request", zap.String("id_str", idStr), zap.Error(err))
+		log.Warn("invalid product ID in get request", zap.String("id_str", idStr), zap.Error(err))
 		http.Error(w, "Bad request: invalid product ID", http.StatusBadRequest)
 		return
 	}
 
 	p, err := h.service.GetProduct(ctx, id)
 	if err == sql.ErrNoRows {
-		h.logger.Info("product not found", zap.Int64("id", id))
+		log.Info("product not found", zap.Int64("id", id))
 		http.Error(w, "Product not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		h.logger.Error("failed to query product", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to query product", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to query product: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(p); err != nil {
-		h.logger.Error("failed to encode product response", zap.Error(err))
+		log.Error("failed to encode product response", zap.Error(err))
 	}
 }
 
@@ -146,33 +159,34 @@ func (h *ProductHandler) Get(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/products/{id} [put]
 func (h *ProductHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		h.logger.Warn("invalid product ID in update request", zap.String("id_str", idStr), zap.Error(err))
+		log.Warn("invalid product ID in update request", zap.String("id_str", idStr), zap.Error(err))
 		http.Error(w, "Bad request: invalid product ID", http.StatusBadRequest)
 		return
 	}
 
 	var req service.ProductRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.logger.Error("failed to decode product update request", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to decode product update request", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, "Bad request: invalid JSON payload", http.StatusBadRequest)
 		return
 	}
 
 	err = h.service.UpdateProduct(ctx, id, req)
 	if err == sql.ErrNoRows {
-		h.logger.Info("product to update not found", zap.Int64("id", id))
+		log.Info("product to update not found", zap.Int64("id", id))
 		http.Error(w, "Product not found", http.StatusNotFound)
 		return
 	} else if err != nil {
 		if err.Error() == "name is required" {
-			h.logger.Warn("product update failed: name is required", zap.Int64("id", id))
+			log.Warn("product update failed: name is required", zap.Int64("id", id))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
 		}
-		h.logger.Error("failed to update product", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to update product", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to update product: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -182,7 +196,7 @@ func (h *ProductHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Status:  "success",
 		Message: "Product updated successfully",
 	}); err != nil {
-		h.logger.Error("failed to encode product update response", zap.Error(err))
+		log.Error("failed to encode product update response", zap.Error(err))
 	}
 }
 
@@ -200,21 +214,22 @@ func (h *ProductHandler) Update(w http.ResponseWriter, r *http.Request) {
 // @Router       /api/v1/products/{id} [delete]
 func (h *ProductHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		h.logger.Warn("invalid product ID in delete request", zap.String("id_str", idStr), zap.Error(err))
+		log.Warn("invalid product ID in delete request", zap.String("id_str", idStr), zap.Error(err))
 		http.Error(w, "Bad request: invalid product ID", http.StatusBadRequest)
 		return
 	}
 
 	err = h.service.DeleteProduct(ctx, id)
 	if err == sql.ErrNoRows {
-		h.logger.Info("product to delete not found", zap.Int64("id", id))
+		log.Info("product to delete not found", zap.Int64("id", id))
 		http.Error(w, "Product not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		h.logger.Error("failed to delete product", zap.Int64("id", id), zap.Error(err))
+		log.Error("failed to delete product", zap.Int64("id", id), zap.Error(err))
 		http.Error(w, fmt.Sprintf("Failed to delete product: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -224,6 +239,6 @@ func (h *ProductHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		Status:  "success",
 		Message: "Product deleted successfully",
 	}); err != nil {
-		h.logger.Error("failed to encode product delete response", zap.Error(err))
+		log.Error("failed to encode product delete response", zap.Error(err))
 	}
 }
