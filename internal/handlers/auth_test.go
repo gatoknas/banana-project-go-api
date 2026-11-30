@@ -95,6 +95,38 @@ func TestAuthHandler_Login(t *testing.T) {
 			mockRepo:       &MockUserRepo{},
 			expectedStatus: http.StatusBadRequest,
 		},
+		{
+			name:           "Empty Username",
+			body:           `{"username":"   ","password":"password"}`,
+			mockRepo:       &MockUserRepo{},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name: "Database Error on Login",
+			body: `{"username":"admin","password":"password"}`,
+			mockRepo: &MockUserRepo{
+				GetByUsernameFunc: func(ctx context.Context, username string) (*models.User, error) {
+					return nil, sql.ErrConnDone
+				},
+			},
+			expectedStatus: http.StatusInternalServerError,
+		},
+		{
+			name: "Malformed Password Hash",
+			body: `{"username":"admin","password":"password"}`,
+			mockRepo: &MockUserRepo{
+				GetByUsernameFunc: func(ctx context.Context, username string) (*models.User, error) {
+					return &models.User{
+						ID:           1,
+						Username:     "admin",
+						PasswordHash: "not-an-argon2-hash",
+						Role:         "admin",
+						IsActive:     true,
+					}, nil
+				},
+			},
+			expectedStatus: http.StatusInternalServerError,
+		},
 	}
 
 	for _, tt := range tests {
@@ -162,6 +194,27 @@ func TestAuthHandler_Refresh(t *testing.T) {
 			body:           `{bad-json}`,
 			mockRepo:       &MockUserRepo{},
 			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "Empty Refresh Token",
+			body:           `{"refreshToken":""}`,
+			mockRepo:       &MockUserRepo{},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name: "User Inactive on Refresh",
+			body: `{"refreshToken":"` + validRefresh + `"}`,
+			mockRepo: &MockUserRepo{
+				GetByUsernameFunc: func(ctx context.Context, username string) (*models.User, error) {
+					return &models.User{
+						ID:       1,
+						Username: "admin",
+						Role:     "admin",
+						IsActive: false,
+					}, nil
+				},
+			},
+			expectedStatus: http.StatusUnauthorized,
 		},
 	}
 
