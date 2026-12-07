@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // DailyRevenueBucket represents the aggregated revenue and transaction count for a single day.
 type DailyRevenueBucket struct {
 	Date   string  `json:"date"`
@@ -16,4 +18,6 @@ type RevenueSummary struct {
 	GrowthPercentage      float64              `json:"growthPercentage"`
 	Currency              string               `json:"currency"`
 	Timeline              []DailyRevenueBucket `json:"timeline"`
+	LastSyncedAt          *time.Time           `json:"lastSyncedAt,omitempty"`
+	SyncInProgress        bool                 `json:"syncInProgress"`
 }

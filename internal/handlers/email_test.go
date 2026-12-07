@@ -222,6 +222,7 @@ func TestEmailReceiptHandler_Summary(t *testing.T) {
 	tests := []struct {
 		name        string
 		query       string
+		withClient  bool
 		repo        *MockEmailReceiptRepo
 		wantStatus  int
 		wantRevenue float64
@@ -240,6 +241,22 @@ func TestEmailReceiptHandler_Summary(t *testing.T) {
 			},
 			wantStatus:  http.StatusOK,
 			wantRevenue: 250000.0,
+		},
+		{
+			name:       "summary success with auto_sync=true triggers non-blocking sync",
+			query:      "?from=2026-09-01&to=2026-09-24&auto_sync=true",
+			withClient: true,
+			repo: &MockEmailReceiptRepo{
+				GetRevenueSummaryFunc: func(ctx context.Context, from, to time.Time, interval string) (*models.RevenueSummary, error) {
+					return &models.RevenueSummary{
+						TotalRevenue:     180000.0,
+						TransactionCount: 6,
+						Currency:         "COP",
+					}, nil
+				},
+			},
+			wantStatus:  http.StatusOK,
+			wantRevenue: 180000.0,
 		},
 		{
 			name:  "summary success with hourly interval",
@@ -309,7 +326,11 @@ func TestEmailReceiptHandler_Summary(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newEmailHandler(tt.repo, nil)
+			var reader sheets.Reader
+			if tt.withClient {
+				reader = &MockSheetsReader{}
+			}
+			h := newEmailHandler(tt.repo, reader)
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/email-receipts/summary"+tt.query, nil)
 			w := httptest.NewRecorder()
 

@@ -31,8 +31,9 @@ RUN adduser -D -g '' appuser
 # Set the working directory
 WORKDIR /app
 
-# Copy the compiled binary from the builder stage
+# Copy the compiled binary and database migrations from the builder stage
 COPY --from=builder /app/api .
+COPY --from=builder /app/db/migrations ./db/migrations
 
 # Use the non-root user
 USER appuser

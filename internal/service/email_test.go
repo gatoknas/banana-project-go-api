@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/middleware"
 	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/service"
 	"org.banana.project/api/internal/sheets"
@@ -398,7 +400,7 @@ func TestEmailReceiptService_SyncLastDay(t *testing.T) {
 			return [][]any{}, nil
 		},
 	}
-	svc := service.NewEmailReceiptService(&MockEmailReceiptRepo{}, mockSheets, "sheet-id", "Datos_Ventas", 50, logger)
+	svc := service.NewEmailReceiptService(&MockEmailReceiptRepo{}, mockSheets, "", "", 0, logger)
 	res, err := svc.SyncLastDay(context.Background())
 	if err != nil {
 		t.Fatalf("SyncLastDay() error = %v", err)
@@ -409,4 +411,194 @@ func TestEmailReceiptService_SyncLastDay(t *testing.T) {
 	if res.Fetched != 0 {
 		t.Errorf("expected 0 fetched, got %d", res.Fetched)
 	}
+	lastSynced, inProgress := svc.SyncStatus()
+	if lastSynced == nil {
+		t.Errorf("expected lastSyncedAt to be set after successful sync")
+	}
+	if inProgress {
+		t.Errorf("expected syncInProgress to be false after completion")
+	}
+}
+
+func TestEmailReceiptService_TriggerAsyncSyncIfStale(t *testing.T) {
+	logger := zap.NewNop()
+	sampleRow := []any{"2026-09-24 10:00:00", "$ 15.000", "imported", "2026-09-24", "User 1", "Nequi", "REF1", "TRX1", "QR", "MSG-ASYNC-1"}
+
+	tests := []struct {
+		name          string
+		withReader    bool
+		preSync       bool
+		cooldown      time.Duration
+		sheetErr      error
+		wantTriggered bool
+		wantLastSync  bool
+	}{
+		{
+			name:          "disabled when sheets reader is nil",
+			withReader:    false,
+			preSync:       false,
+			cooldown:      5 * time.Minute,
+			wantTriggered: false,
+			wantLastSync:  false,
+		},
+		{
+			name:          "triggers when never synced before and updates lastSyncedAt",
+			withReader:    true,
+			preSync:       false,
+			cooldown:      5 * time.Minute,
+			wantTriggered: true,
+			wantLastSync:  true,
+		},
+		{
+			name:          "throttled when lastSyncedAt is within cooldown window",
+			withReader:    true,
+			preSync:       true,
+			cooldown:      10 * time.Minute,
+			wantTriggered: false,
+			wantLastSync:  true,
+		},
+		{
+			name:          "triggers immediately when cooldown is zero",
+			withReader:    true,
+			preSync:       true,
+			cooldown:      0,
+			wantTriggered: true,
+			wantLastSync:  true,
+		},
+		{
+			name:          "background sync failure leaves lastSyncedAt nil and clears inProgress",
+			withReader:    true,
+			preSync:       false,
+			cooldown:      5 * time.Minute,
+			sheetErr:      errors.New("sheets api error"),
+			wantTriggered: true,
+			wantLastSync:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doneCh := make(chan struct{}, 4)
+			var calls atomic.Int32
+
+			var reader sheets.Reader
+			if tt.withReader {
+				reader = &MockSheetsReader{
+					FetchChunkFunc: func(ctx context.Context, spreadsheetID, sheetName string, startRow, limit int) ([][]any, error) {
+						callNum := calls.Add(1)
+						defer func() {
+							select {
+							case doneCh <- struct{}{}:
+							default:
+							}
+						}()
+						if tt.sheetErr != nil && (!tt.preSync || callNum > 1) {
+							return nil, tt.sheetErr
+						}
+						if startRow == 2 {
+							return [][]any{sampleRow}, nil
+						}
+						return [][]any{}, nil
+					},
+				}
+			}
+
+			repo := &MockEmailReceiptRepo{
+				UpsertByMessageIDFunc: func(ctx context.Context, r *models.EmailReceipt) (bool, error) {
+					return true, nil
+				},
+				GetRevenueSummaryFunc: func(ctx context.Context, from, to time.Time, interval string) (*models.RevenueSummary, error) {
+					return &models.RevenueSummary{TotalRevenue: 15000, TransactionCount: 1, Currency: "COP"}, nil
+				},
+			}
+
+			svc := service.NewEmailReceiptService(repo, reader, "sheet-id", "Datos_Ventas", 50, logger)
+
+			if tt.preSync {
+				if _, err := svc.Sync(context.Background(), service.EmailReceiptSyncRequest{}); err != nil {
+					t.Fatalf("preSync failed: %v", err)
+				}
+				// Drain preSync signal
+				select {
+				case <-doneCh:
+				default:
+				}
+			}
+
+			ctx := context.WithValue(context.Background(), middleware.TraceIDContextKey, "trace-test-123")
+			got := svc.TriggerAsyncSyncIfStale(ctx, tt.cooldown)
+			if got != tt.wantTriggered {
+				t.Fatalf("TriggerAsyncSyncIfStale() = %v, want %v", got, tt.wantTriggered)
+			}
+
+			if tt.wantTriggered {
+				select {
+				case <-doneCh:
+				case <-time.After(2 * time.Second):
+					t.Fatalf("timed out waiting for async sync goroutine")
+				}
+
+				// Wait briefly for defer state cleanup in runSync
+				deadline := time.Now().Add(500 * time.Millisecond)
+				for time.Now().Before(deadline) {
+					_, inProg := svc.SyncStatus()
+					if !inProg {
+						break
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
+
+			lastSync, inProg := svc.SyncStatus()
+			if inProg {
+				t.Errorf("expected syncInProgress to be false after completion")
+			}
+			if (lastSync != nil) != tt.wantLastSync {
+				t.Errorf("lastSyncedAt present = %v, want %v", lastSync != nil, tt.wantLastSync)
+			}
+
+			summary, err := svc.GetRevenueSummary(ctx, nil, nil, "day")
+			if err != nil {
+				t.Fatalf("GetRevenueSummary() unexpected error: %v", err)
+			}
+			if (summary.LastSyncedAt != nil) != tt.wantLastSync {
+				t.Errorf("summary.LastSyncedAt present = %v, want %v", summary.LastSyncedAt != nil, tt.wantLastSync)
+			}
+		})
+	}
+}
+
+func TestEmailReceiptService_SingleFlightGuard(t *testing.T) {
+	logger := zap.NewNop()
+	blockCh := make(chan struct{})
+	startedCh := make(chan struct{})
+
+	reader := &MockSheetsReader{
+		FetchChunkFunc: func(ctx context.Context, spreadsheetID, sheetName string, startRow, limit int) ([][]any, error) {
+			select {
+			case startedCh <- struct{}{}:
+			default:
+			}
+			<-blockCh
+			return [][]any{}, nil
+		},
+	}
+
+	svc := service.NewEmailReceiptService(&MockEmailReceiptRepo{}, reader, "sheet-id", "Datos_Ventas", 50, logger)
+	if !svc.TriggerAsyncSyncIfStale(context.Background(), 5*time.Minute) {
+		t.Fatalf("expected first TriggerAsyncSyncIfStale to return true")
+	}
+
+	<-startedCh
+	_, inProgress := svc.SyncStatus()
+	if !inProgress {
+		t.Errorf("expected syncInProgress=true while background sync is blocked")
+	}
+
+	// Second call while in-flight must return false immediately
+	if svc.TriggerAsyncSyncIfStale(context.Background(), 0) {
+		t.Errorf("expected concurrent TriggerAsyncSyncIfStale to return false while sync is in progress")
+	}
+
+	close(blockCh)
 }
