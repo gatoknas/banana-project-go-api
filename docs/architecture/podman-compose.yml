@@ -1,0 +1,24 @@
+version: '3.8'
+
+# Banana Project — FossFLOW Isometric Architecture Studio
+# Launches FossFLOW on http://localhost:8090 with server-side persistence
+# mounted directly to ./diagrams so edits stay versioned in Git.
+#
+# Note: On Windows with Podman 6.x, prefer running .\fossflow-studio.ps1
+# (direct podman CLI) or `podman kube play fossflow-pod.yaml` if
+# podman-compose 1.3.x reports socket compatibility issues.
+
+services:
+  fossflow:
+    image: docker.io/stnsmith/fossflow:latest
+    container_name: fossflow-banana
+    restart: unless-stopped
+    ports:
+      - "8090:80"
+    environment:
+      - NODE_ENV=production
+      - ENABLE_SERVER_STORAGE=true
+      - STORAGE_PATH=/data/diagrams
+      - ENABLE_GIT_BACKUP=false
+    volumes:
+      - ./diagrams:/data/diagrams

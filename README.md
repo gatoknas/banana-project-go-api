@@ -38,6 +38,18 @@ go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/api/main.go -o docs
 
 ---
 
+## 🏗️ Workspace Isometric Architecture (FossFLOW)
+
+The Banana Project ecosystem ships a self-hosted **3D isometric architecture studio** powered by **FossFLOW** (via Podman on `http://localhost:8090`) and a versioned 3-view model covering the entire workspace (**Ecosystem Overview**, **Production VPS Security Topology**, and **Local Dev & Quality Gates**):
+
+```powershell
+.\docs\architecture\fossflow-studio.ps1 -Open
+```
+
+See **[`docs/architecture/README.md`](docs/architecture/README.md)** for full usage, view descriptions, schema validation, and PNG export instructions.
+
+---
+
 ## 📊 Google Sheets Bank-Receipt Ingestion
 
 This API can read digital-payment receipt registers (e.g. **Nequi Bre-B**) from a Google Sheets spreadsheet, parse the sale details, and store them in the `email_receipts` table in paginated 50-row chunks.
