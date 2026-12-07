@@ -1,0 +1,1557 @@
+{
+  "id": "banana-ecosystem.fossflow",
+  "name": "Banana Project — Workspace Architecture",
+  "title": "Banana Project — Workspace Architecture",
+  "version": "1.0.0",
+  "description": "Interactive 3-view isometric software architecture for the Banana Project / Ayurami ecosystem (Web, Mobile Voice POS, Go REST API, Bruno, PostgreSQL 16, Google Sheets, Caddy, Podman, and Grafana/Loki).",
+  "fitToScreen": true,
+  "icons": [
+    {
+      "id": "icon-ayurami-web",
+      "name": "Ayurami Web Dashboard (Vue 3)",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmZGUwNDciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzEwYjk4MSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNlYWIzMDgiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiNjYThhMDQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjMTBiOTgxIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiMxMGI5ODEiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5WVUUgMzwvdGV4dD4gPHRleHQgeD0iNjAiIHk9IjU2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI5IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIiBvcGFjaXR5PSIwLjkiPkFZVVJBTUk8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-android-pos",
+      "name": "Android Voice POS (Kotlin)",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTMyIDEwOCwxMDggNjAsODQgMTIsMTA4IiBmaWxsPSIjMGYxNzJhIiBvcGFjaXR5PSIwLjE4Ii8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNjQgMTA0LDg2IDYwLDEwOCAxNiw4NiIgZmlsbD0iI2E3OGJmYSIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4gPHBvbHlnb24gcG9pbnRzPSIxNiw4NiA2MCwxMDggNjAsMTIwIDE2LDk4IiBmaWxsPSIjN2MzYWVkIiBzdHJva2U9IiMwZjE3MmEiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPiA8cG9seWdvbiBwb2ludHM9IjYwLDEwOCAxMDQsODYgMTA0LDk4IDYwLDEyMCIgZmlsbD0iIzFlMWI0YiIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCw2OSA5NCw4NiA2MCwxMDMgMjYsODYiIGZpbGw9IiMyZTEwNjUiIHN0cm9rZT0iI2ZkZTA0NyIgc3Ryb2tlLXdpZHRoPSIxLjYiLz4gPHJlY3QgeD0iMzYiIHk9IjE4IiB3aWR0aD0iNDgiIGhlaWdodD0iMzYiIHJ4PSI4IiBmaWxsPSIjMmUxMDY1IiBzdHJva2U9IiMwZjE3MmEiIHN0cm9rZS13aWR0aD0iMiIvPiA8dGV4dCB4PSI2MCIgeT0iMzQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwLjUiIGZvbnQtd2VpZ2h0PSI4MDAiIGZpbGw9IiNmZGUwNDciPktPVExJTjwvdGV4dD4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI4LjUiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNmZmZmZmYiPlZPSUNFIFBPUzwvdGV4dD4gPC9zdmc+",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-voice-nlp",
+      "name": "Spanish Voice STT & NLP",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNjNGI1ZmQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiM4YjVjZjYiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiM2ZDI4ZDkiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiMzOGJkZjgiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5TVFQ8L3RleHQ+IDx0ZXh0IHg9IjYwIiB5PSI1NiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IlNlZ29lIFVJLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iOSIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC45Ij5OTFA8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-sqldelight",
+      "name": "SQLDelight Offline DB",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxkZWZzPiA8bGluZWFyR3JhZGllbnQgaWQ9ImdfU1FMaXRlIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIwJSI+IDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiMxNGI4YTYiLz4gPHN0b3Agb2Zmc2V0PSI1NSUiIHN0b3AtY29sb3I9IiM5OWY2ZTQiLz4gPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMGY3NjZlIi8+IDwvbGluZWFyR3JhZGllbnQ+IDwvZGVmcz4gPGVsbGlwc2UgY3g9IjYwIiBjeT0iMTIyIiByeD0iNDQiIHJ5PSIxMyIgZmlsbD0iIzBmMTcyYSIgb3BhY2l0eT0iMC4yIi8+IDxwYXRoIGQ9Ik0xOCwzOCBMMTgsMTEyIEE0MiwxNCAwIDAsMCAxMDIsMTEyIEwxMDIsMzggWiIgZmlsbD0idXJsKCNnX1NRTGl0ZSkiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIi8+IDxlbGxpcHNlIGN4PSI2MCIgY3k9IjM4IiByeD0iNDIiIHJ5PSIxNCIgZmlsbD0iIzk5ZjZlNCIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjIiLz4gPGVsbGlwc2UgY3g9IjYwIiBjeT0iMzgiIHJ4PSIzMyIgcnk9IjEwIiBmaWxsPSJub25lIiBzdHJva2U9IiNmZGUwNDciIHN0cm9rZS13aWR0aD0iMS42Ii8+IDxwYXRoIGQ9Ik0xOCw2MyBBNDIsMTQgMCAwLDAgMTAyLDYzIiBmaWxsPSJub25lIiBzdHJva2U9IiMwZjE3MmEiIHN0cm9rZS13aWR0aD0iMS44IiBvcGFjaXR5PSIwLjciLz4gPHBhdGggZD0iTTE4LDg4IEE0MiwxNCAwIDAsMCAxMDIsODgiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuNyIvPiA8Y2lyY2xlIGN4PSIzMCIgY3k9IjU2IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPGNpcmNsZSBjeD0iMzAiIGN5PSI4MSIgcj0iMi42IiBmaWxsPSIjZmRlMDQ3Ii8+IDxjaXJjbGUgY3g9IjMwIiBjeT0iMTA1IiByPSIyLjYiIGZpbGw9IiNmZGUwNDciLz4gPHRleHQgeD0iNjAiIHk9IjQyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5TUUxpdGU8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-bruno-api",
+      "name": "Bruno API Collection",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmZGJhNzQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZlZjA4YSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNmOTczMTYiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiNjMjQxMGMiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmVmMDhhIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZWYwOGEiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5CUlVOTzwvdGV4dD4gPHRleHQgeD0iNjAiIHk9IjU2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI5IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIiBvcGFjaXR5PSIwLjkiPi5CUlU8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-go-api",
+      "name": "Banana Go 1.26 REST API",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiM3ZGQzZmMiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZkZTA0NyIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiMwMjg0YzciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiMwMzY5YTEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmRlMDQ3IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZGUwNDciLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5HTyAxLjI2PC90ZXh0PiA8dGV4dCB4PSI2MCIgeT0iNTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjkiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuOSI+QVBJPC90ZXh0PiA8L3N2Zz4=",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-scalar-docs",
+      "name": "Scalar & Swaggo OpenAPI",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNiYWU2ZmQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiMzOGJkZjgiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiMwMjg0YzciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZmZmZmYiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5PQVMgMzwvdGV4dD4gPHRleHQgeD0iNjAiIHk9IjU2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI5IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIiBvcGFjaXR5PSIwLjkiPi9ET0NTPC90ZXh0PiA8L3N2Zz4=",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-postgres",
+      "name": "PostgreSQL 16 Database",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxkZWZzPiA8bGluZWFyR3JhZGllbnQgaWQ9ImdfUEcxNiIgeDE9IjAlIiB5MT0iMCUiIHgyPSIxMDAlIiB5Mj0iMCUiPiA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMjU2M2ViIi8+IDxzdG9wIG9mZnNldD0iNTUlIiBzdG9wLWNvbG9yPSIjOTNjNWZkIi8+IDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzFkNGVkOCIvPiA8L2xpbmVhckdyYWRpZW50PiA8L2RlZnM+IDxlbGxpcHNlIGN4PSI2MCIgY3k9IjEyMiIgcng9IjQ0IiByeT0iMTMiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMiIvPiA8cGF0aCBkPSJNMTgsMzggTDE4LDExMiBBNDIsMTQgMCAwLDAgMTAyLDExMiBMMTAyLDM4IFoiIGZpbGw9InVybCgjZ19QRzE2KSIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjIiLz4gPGVsbGlwc2UgY3g9IjYwIiBjeT0iMzgiIHJ4PSI0MiIgcnk9IjE0IiBmaWxsPSIjOTNjNWZkIiBzdHJva2U9IiMwZjE3MmEiIHN0cm9rZS13aWR0aD0iMiIvPiA8ZWxsaXBzZSBjeD0iNjAiIGN5PSIzOCIgcng9IjMzIiByeT0iMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZkZTA0NyIgc3Ryb2tlLXdpZHRoPSIxLjYiLz4gPHBhdGggZD0iTTE4LDYzIEE0MiwxNCAwIDAsMCAxMDIsNjMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuNyIvPiA8cGF0aCBkPSJNMTgsODggQTQyLDE0IDAgMCwwIDEwMiw4OCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjEuOCIgb3BhY2l0eT0iMC43Ii8+IDxjaXJjbGUgY3g9IjMwIiBjeT0iNTYiIHI9IjIuNiIgZmlsbD0iIzRhZGU4MCIvPiA8Y2lyY2xlIGN4PSIzMCIgY3k9IjgxIiByPSIyLjYiIGZpbGw9IiNmZGUwNDciLz4gPGNpcmNsZSBjeD0iMzAiIGN5PSIxMDUiIHI9IjIuNiIgZmlsbD0iI2ZkZTA0NyIvPiA8dGV4dCB4PSI2MCIgeT0iNDIiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjExLjUiIGZvbnQtd2VpZ2h0PSI4MDAiIGZpbGw9IiMwZjE3MmEiPlBHIDE2PC90ZXh0PiA8L3N2Zz4=",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-pgadmin",
+      "name": "pgAdmin 4 Console",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNhNWI0ZmMiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2JhZTZmZCIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiM2MzY2ZjEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiM0MzM4Y2EiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjYmFlNmZkIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNiYWU2ZmQiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5wZ0FkbWluPC90ZXh0PiA8dGV4dCB4PSI2MCIgeT0iNTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjkiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuOSI+OjUwNTA8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-google-sheets",
+      "name": "Google Sheets & Gmail Sync",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiM4NmVmYWMiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZlZjA4YSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiMxNmEzNGEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiMxNTgwM2QiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmVmMDhhIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZWYwOGEiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5TSEVFVFM8L3RleHQ+IDx0ZXh0IHg9IjYwIiB5PSI1NiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IlNlZ29lIFVJLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iOSIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC45Ij5CUkUtQjwvdGV4dD4gPC9zdmc+",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-caddy-tls",
+      "name": "Caddy Reverse Proxy (Auto TLS)",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmZWQ3YWEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzRhZGU4MCIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNlYTU4MGMiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiM5YTM0MTIiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjNGFkZTgwIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5DQUREWTwvdGV4dD4gPHRleHQgeD0iNjAiIHk9IjU2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI5IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIiBvcGFjaXR5PSIwLjkiPkhUVFBTPC90ZXh0PiA8L3N2Zz4=",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-dns-cloud",
+      "name": "Public DNS & Domains",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNlMGYyZmUiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZkZTA0NyIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiMwZWE1ZTkiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiMwMzY5YTEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmRlMDQ3IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZGUwNDciLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5ETlM8L3RleHQ+IDx0ZXh0IHg9IjYwIiB5PSI1NiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IlNlZ29lIFVJLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iOSIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC45Ij5FREdFPC90ZXh0PiA8L3N2Zz4=",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-web-nginx",
+      "name": "Nginx Alpine Web Container",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiM2ZWU3YjciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZkZTA0NyIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiMwNTk2NjkiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiMwNDc4NTciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmRlMDQ3IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZGUwNDciLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5OR0lOWDwvdGV4dD4gPHRleHQgeD0iNjAiIHk9IjU2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI5IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIiBvcGFjaXR5PSIwLjkiPlNQQTwvdGV4dD4gPC9zdmc+",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-grafana",
+      "name": "Grafana Observability UI",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmY2QzNGQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZlZjA4YSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNkOTc3MDYiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiNiNDUzMDkiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmVmMDhhIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZWYwOGEiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5HUkFGQU5BPC90ZXh0PiA8dGV4dCB4PSI2MCIgeT0iNTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjkiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuOSI+TE9HUzwvdGV4dD4gPC9zdmc+",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-loki",
+      "name": "Promtail & Loki Log Store",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxkZWZzPiA8bGluZWFyR3JhZGllbnQgaWQ9ImdfTE9LSSIgeDE9IjAlIiB5MT0iMCUiIHgyPSIxMDAlIiB5Mj0iMCUiPiA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjNDc1NTY5Ii8+IDxzdG9wIG9mZnNldD0iNTUlIiBzdG9wLWNvbG9yPSIjY2JkNWUxIi8+IDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzMzNDE1NSIvPiA8L2xpbmVhckdyYWRpZW50PiA8L2RlZnM+IDxlbGxpcHNlIGN4PSI2MCIgY3k9IjEyMiIgcng9IjQ0IiByeT0iMTMiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMiIvPiA8cGF0aCBkPSJNMTgsMzggTDE4LDExMiBBNDIsMTQgMCAwLDAgMTAyLDExMiBMMTAyLDM4IFoiIGZpbGw9InVybCgjZ19MT0tJKSIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjIiLz4gPGVsbGlwc2UgY3g9IjYwIiBjeT0iMzgiIHJ4PSI0MiIgcnk9IjE0IiBmaWxsPSIjY2JkNWUxIiBzdHJva2U9IiMwZjE3MmEiIHN0cm9rZS13aWR0aD0iMiIvPiA8ZWxsaXBzZSBjeD0iNjAiIGN5PSIzOCIgcng9IjMzIiByeT0iMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIxLjYiLz4gPHBhdGggZD0iTTE4LDYzIEE0MiwxNCAwIDAsMCAxMDIsNjMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuNyIvPiA8cGF0aCBkPSJNMTgsODggQTQyLDE0IDAgMCwwIDEwMiw4OCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjEuOCIgb3BhY2l0eT0iMC43Ii8+IDxjaXJjbGUgY3g9IjMwIiBjeT0iNTYiIHI9IjIuNiIgZmlsbD0iIzRhZGU4MCIvPiA8Y2lyY2xlIGN4PSIzMCIgY3k9IjgxIiByPSIyLjYiIGZpbGw9IiMzOGJkZjgiLz4gPGNpcmNsZSBjeD0iMzAiIGN5PSIxMDUiIHI9IjIuNiIgZmlsbD0iIzM4YmRmOCIvPiA8dGV4dCB4PSI2MCIgeT0iNDIiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjExLjUiIGZvbnQtd2VpZ2h0PSI4MDAiIGZpbGw9IiMwZjE3MmEiPkxPS0k8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-cockpit-podman",
+      "name": "Cockpit & Podman Host Ops",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmOWE4ZDQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZkZTA0NyIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNkYjI3NzciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiM5ZDE3NGQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmRlMDQ3IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZGUwNDciLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5QT0RNQU48L3RleHQ+IDx0ZXh0IHg9IjYwIiB5PSI1NiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IlNlZ29lIFVJLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iOSIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC45Ij5PUFM8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-ssh-tunnel",
+      "name": "Zero-Trust SSH Bastion Tunnel",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmY2E1YTUiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZlZjA4YSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNkYzI2MjYiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiM5OTFiMWIiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmVmMDhhIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZWYwOGEiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5TU0g8L3RleHQ+IDx0ZXh0IHg9IjYwIiB5PSI1NiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IlNlZ29lIFVJLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iOSIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC45Ij5UVU5ORUw8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-quality-gates",
+      "name": "Lefthook TDT & Secret-Guard",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNhN2YzZDAiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiMxMGI5ODEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiMwNDc4NTciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZmZmZmYiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5HQVRFUzwvdGV4dD4gPHRleHQgeD0iNjAiIHk9IjU2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI5IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIiBvcGFjaXR5PSIwLjkiPjgwJSBURFQ8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    },
+    {
+      "id": "icon-fossflow",
+      "name": "FossFLOW Isometric Studio",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmZWYwOGEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNlYWIzMDgiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiNhMTYyMDciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiMzOGJkZjgiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj4zRCBET0NTPC90ZXh0PiA8dGV4dCB4PSI2MCIgeT0iNTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjkiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuOSI+OjgwOTA8L3RleHQ+IDwvc3ZnPg==",
+      "collection": "imported",
+      "isIsometric": true
+    }
+  ],
+  "colors": [
+    {
+      "id": "col-banana",
+      "value": "#eab308"
+    },
+    {
+      "id": "col-emerald",
+      "value": "#10b981"
+    },
+    {
+      "id": "col-go",
+      "value": "#0284c7"
+    },
+    {
+      "id": "col-pg",
+      "value": "#2563eb"
+    },
+    {
+      "id": "col-mobile",
+      "value": "#7c3aed"
+    },
+    {
+      "id": "col-edge",
+      "value": "#ea580c"
+    },
+    {
+      "id": "col-obs",
+      "value": "#dc2626"
+    },
+    {
+      "id": "col-slate",
+      "value": "#475569"
+    },
+    {
+      "id": "zone-client",
+      "value": "#fef08a"
+    },
+    {
+      "id": "zone-api",
+      "value": "#bae6fd"
+    },
+    {
+      "id": "zone-data",
+      "value": "#bbf7d0"
+    },
+    {
+      "id": "zone-mobile",
+      "value": "#e9d5ff"
+    },
+    {
+      "id": "zone-edge",
+      "value": "#fed7aa"
+    },
+    {
+      "id": "zone-ops",
+      "value": "#fecaca"
+    }
+  ],
+  "items": [
+    {
+      "id": "ayurami-web",
+      "name": "Ayurami Web Admin (Vue 3)",
+      "icon": "icon-ayurami-web",
+      "description": "<p><strong>Repository:</strong> <code>banana-project-web</code></p><p><strong>Stack:</strong> Vue 3 Composition API, TypeScript, Tailwind CSS v3, ECharts.</p><p><strong>Role:</strong> Retro-comic administrative dashboard for managing products, categories, units of measure, suppliers, purchases, users, sales, and revenue analytics.</p><p><strong>Endpoints:</strong> Local <code>http://localhost:8081</code> | Prod <code>https://admin.ayurami.com</code></p>"
+    },
+    {
+      "id": "android-pos",
+      "name": "Banana Mobile POS (Android)",
+      "icon": "icon-android-pos",
+      "description": "<p><strong>Repository:</strong> <code>banana-project-mobile</code></p><p><strong>Stack:</strong> Kotlin 2.3, Jetpack Compose, Material 3, Hilt, Voyager, Retrofit + OkHttp.</p><p><strong>Role:</strong> Voice-driven mobile point-of-sale app for fruit vendors. Syncs products, categories, JWT/refresh tokens, and sales with the Go API while supporting offline resilience.</p>"
+    },
+    {
+      "id": "mobile-voice-nlp",
+      "name": "Spanish Voice STT & NLP",
+      "icon": "icon-voice-nlp",
+      "description": "<p><strong>Module:</strong> On-device SpeechRecognizer + Spanish NLP Parser</p><p><strong>Role:</strong> Parses spoken Spanish orders (e.g., quantities + fruit names) and runs fuzzy string-similarity matching against the 80+ item catalog.</p>"
+    },
+    {
+      "id": "mobile-sqldelight",
+      "name": "Mobile SQLDelight (SQLite)",
+      "icon": "icon-sqldelight",
+      "description": "<p><strong>Persistence:</strong> Local Android SQLite managed via SQLDelight + Unit of Work pattern.</p><p><strong>Tables:</strong> <code>Product</code>, <code>Sell</code>, <code>SellItem</code> plus encrypted token storage.</p>"
+    },
+    {
+      "id": "bruno-collection",
+      "name": "Bruno API Collection",
+      "icon": "icon-bruno-api",
+      "description": "<p><strong>Repository:</strong> <code>banana-project-bruno-collection</code></p><p><strong>Role:</strong> Hand-authored <code>.bru</code> API test suite covering local (<code>:8082</code>) and production (<code>api.ayurami.com</code>) environments with automated JWT login/refresh rotation and <code>scripts/check-sync.ps1</code> OpenAPI parity verification.</p>"
+    },
+    {
+      "id": "go-rest-api",
+      "name": "Banana Go REST API (Go 1.26)",
+      "icon": "icon-go-api",
+      "description": "<p><strong>Repository:</strong> <code>banana-project-go-api</code></p><p><strong>Stack:</strong> Go 1.26 standard <code>net/http</code>, pgx/v5 pool, JWT v5 + Refresh rotation, RBAC (<code>admin</code> / <code>salesperson</code>), Uber Zap structured logging, robfig/cron.</p><p><strong>Endpoints:</strong> Local <code>:8082</code> | Prod <code>https://api.ayurami.com</code></p>"
+    },
+    {
+      "id": "scalar-openapi",
+      "name": "OpenAPI Spec & Scalar UI",
+      "icon": "icon-scalar-docs",
+      "description": "<p><strong>Route:</strong> <code>GET /docs</code> &amp; <code>/docs/swagger.json</code></p><p><strong>Role:</strong> Single source-of-truth REST contract generated from Go handler annotations via <code>swag init</code>, verified in CI (<code>swagger-check.yml</code>) and synced with Bruno.</p>"
+    },
+    {
+      "id": "postgresql-db",
+      "name": "PostgreSQL 16 (Primary DB)",
+      "icon": "icon-postgres",
+      "description": "<p><strong>Database:</strong> <code>banana_project_db</code> (PostgreSQL 16)</p><p><strong>Schema:</strong> Users, refresh tokens, categories, units of measure, products, suppliers, purchases, sales, and idempotent <code>email_receipts</code>.</p><p><strong>Migrations:</strong> Managed via <code>go run ./cmd/migrate</code> (<code>db/migrations/</code>).</p>"
+    },
+    {
+      "id": "pgadmin-local",
+      "name": "pgAdmin 4 (DB Console)",
+      "icon": "icon-pgadmin",
+      "description": "<p><strong>Container:</strong> <code>banana-pgadmin</code> (<code>localhost:5050</code>)</p><p><strong>Role:</strong> Local SQL inspection console pre-wired into <code>banana-pod</code> with auto-mounted server definitions.</p>"
+    },
+    {
+      "id": "google-sheets-sync",
+      "name": "Google Sheets & Receipt Sync",
+      "icon": "icon-google-sheets",
+      "description": "<p><strong>Integration:</strong> Google Sheets API v4 + Gmail Receipt Parser</p><p><strong>Role:</strong> Paginated 50-row ingestion from <code>Datos_Ventas</code> (Nequi / Bre-B digital payments) deduplicated by <code>message_id</code> via <code>POST /api/v1/email-receipts/sync</code> or background cron.</p>"
+    },
+    {
+      "id": "public-dns",
+      "name": "Public DNS (ayurami.com)",
+      "icon": "icon-dns-cloud",
+      "description": "<p><strong>Domains:</strong> <code>ayurami.com</code>, <code>admin.ayurami.com</code>, <code>api.ayurami.com</code></p><p><strong>Role:</strong> Routes public HTTPS client traffic to the Hostinger Ubuntu LTS VPS ingress.</p>"
+    },
+    {
+      "id": "caddy-proxy",
+      "name": "Caddy Reverse Proxy (TLS)",
+      "icon": "icon-caddy-tls",
+      "description": "<p><strong>Ingress:</strong> Public TCP <code>:80</code> / <code>:443</code> with automatic Let's Encrypt HTTPS</p><p><strong>Routing:</strong> Terminates TLS and proxies <code>admin.ayurami.com</code> to loopback <code>banana-web</code> and <code>api.ayurami.com</code> to loopback <code>banana-go-api</code>.</p>"
+    },
+    {
+      "id": "prod-web-nginx",
+      "name": "banana-web (Nginx Container)",
+      "icon": "icon-web-nginx",
+      "description": "<p><strong>Container:</strong> Production Vue 3 SPA bundle served by Nginx Alpine</p><p><strong>Binding:</strong> Strictly bound to VPS loopback (<code>127.0.0.1:3000 -&gt; :8080</code>) behind Caddy.</p>"
+    },
+    {
+      "id": "loki-promtail",
+      "name": "Promtail & Loki Logs",
+      "icon": "icon-loki",
+      "description": "<p><strong>Containers:</strong> <code>loki-banana</code> (<code>:3100</code>) + <code>promtail-banana</code></p><p><strong>Role:</strong> Collects and indexes structured Uber Zap JSON logs, HTTP request traces, and database audit events across the API and containers.</p>"
+    },
+    {
+      "id": "grafana-ops",
+      "name": "Grafana Observability",
+      "icon": "icon-grafana",
+      "description": "<p><strong>Container:</strong> <code>grafana-banana</code> (Local <code>:3000</code> | Prod loopback <code>127.0.0.1:3005</code>)</p><p><strong>Role:</strong> Provisioned operational dashboards for live log correlation, error rates, and latency.</p>"
+    },
+    {
+      "id": "cockpit-podman",
+      "name": "Cockpit & Podman Host UI",
+      "icon": "icon-cockpit-podman",
+      "description": "<p><strong>Service:</strong> VPS Host &amp; Rootless/Podman Container Control Plane (<code>127.0.0.1:9090</code>)</p><p><strong>Role:</strong> Manages container lifecycle, systemd units, CPU/RAM metrics, and storage volumes.</p>"
+    },
+    {
+      "id": "ssh-bastion-tunnel",
+      "name": "Admin SSH Port-Forward",
+      "icon": "icon-ssh-tunnel",
+      "description": "<p><strong>Zero-Trust Ops Access:</strong> Local SSH port forwarding (<code>-L 3005</code>, <code>-L 9090</code>)</p><p><strong>Role:</strong> Keeps Grafana, Cockpit, and PostgreSQL completely invisible to the public internet.</p>"
+    },
+    {
+      "id": "quality-gates",
+      "name": "Lefthook TDT & Secret-Guard",
+      "icon": "icon-quality-gates",
+      "description": "<p><strong>Pre-Commit &amp; CI Gates:</strong></p><p>- <code>go run ./cmd/testgate -staged</code>: Enforces table-driven unit tests &amp; &gt;=80% file coverage.</p><p>- <code>python scripts/secret_scanner.py</code>: Blocks hardcoded tokens, keys, and <code>.env</code> leaks.</p>"
+    },
+    {
+      "id": "fossflow-studio",
+      "name": "FossFLOW Studio (:8090)",
+      "icon": "icon-fossflow",
+      "description": "<p><strong>Container:</strong> <code>fossflow-banana</code> (<code>http://localhost:8090</code>)</p><p><strong>Role:</strong> Interactive 3D isometric architecture canvas persisting JSON models directly into <code>docs/architecture/diagrams/</code>.</p>"
+    }
+  ],
+  "views": [
+    {
+      "id": "view-ecosystem-overview",
+      "name": "1. Ecosystem Overview",
+      "description": "End-to-end interactions across Web, Android Voice POS, Bruno, Go REST API, PostgreSQL 16, Google Sheets, and Observability.",
+      "rectangles": [
+        {
+          "id": "v1-zone-clients",
+          "color": "zone-client",
+          "from": {
+            "x": -8,
+            "y": -6
+          },
+          "to": {
+            "x": -4,
+            "y": -2
+          }
+        },
+        {
+          "id": "v1-zone-mobile",
+          "color": "zone-mobile",
+          "from": {
+            "x": -9,
+            "y": 0
+          },
+          "to": {
+            "x": -4,
+            "y": 8
+          }
+        },
+        {
+          "id": "v1-zone-api",
+          "color": "zone-api",
+          "from": {
+            "x": -1,
+            "y": -5
+          },
+          "to": {
+            "x": 3,
+            "y": 6
+          }
+        },
+        {
+          "id": "v1-zone-data",
+          "color": "zone-data",
+          "from": {
+            "x": 6,
+            "y": -5
+          },
+          "to": {
+            "x": 10,
+            "y": 3
+          }
+        },
+        {
+          "id": "v1-zone-obs",
+          "color": "zone-ops",
+          "from": {
+            "x": 6,
+            "y": 5
+          },
+          "to": {
+            "x": 10,
+            "y": 9
+          }
+        }
+      ],
+      "textBoxes": [
+        {
+          "id": "v1-txt-web",
+          "tile": {
+            "x": -8,
+            "y": -7
+          },
+          "content": "Web Admin Tier",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v1-txt-mob",
+          "tile": {
+            "x": -9,
+            "y": -1
+          },
+          "content": "Mobile POS & API Testing",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v1-txt-api",
+          "tile": {
+            "x": -1,
+            "y": -6
+          },
+          "content": "Core Go API Tier",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v1-txt-data",
+          "tile": {
+            "x": 6,
+            "y": -6
+          },
+          "content": "Data & Cloud Sync",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v1-txt-obs",
+          "tile": {
+            "x": 6,
+            "y": 4
+          },
+          "content": "Observability",
+          "fontSize": 0.6,
+          "orientation": "X"
+        }
+      ],
+      "items": [
+        {
+          "id": "ayurami-web",
+          "tile": {
+            "x": -6,
+            "y": -4
+          }
+        },
+        {
+          "id": "android-pos",
+          "tile": {
+            "x": -5,
+            "y": 2
+          }
+        },
+        {
+          "id": "mobile-voice-nlp",
+          "tile": {
+            "x": -8,
+            "y": 1
+          }
+        },
+        {
+          "id": "mobile-sqldelight",
+          "tile": {
+            "x": -8,
+            "y": 4
+          }
+        },
+        {
+          "id": "bruno-collection",
+          "tile": {
+            "x": -5,
+            "y": 7
+          }
+        },
+        {
+          "id": "go-rest-api",
+          "tile": {
+            "x": 1,
+            "y": -1
+          }
+        },
+        {
+          "id": "scalar-openapi",
+          "tile": {
+            "x": 1,
+            "y": 4
+          }
+        },
+        {
+          "id": "postgresql-db",
+          "tile": {
+            "x": 8,
+            "y": -3
+          }
+        },
+        {
+          "id": "google-sheets-sync",
+          "tile": {
+            "x": 8,
+            "y": 1
+          }
+        },
+        {
+          "id": "loki-promtail",
+          "tile": {
+            "x": 7,
+            "y": 6
+          }
+        },
+        {
+          "id": "grafana-ops",
+          "tile": {
+            "x": 9,
+            "y": 8
+          }
+        }
+      ],
+      "connectors": [
+        {
+          "id": "v1-c-web-api",
+          "color": "col-banana",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-web-api-src",
+              "ref": {
+                "item": "ayurami-web"
+              }
+            },
+            {
+              "id": "v1-c-web-api-dst",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            }
+          ],
+          "description": "HTTPS REST + JWT"
+        },
+        {
+          "id": "v1-c-voice-pos",
+          "color": "col-mobile",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-voice-pos-src",
+              "ref": {
+                "item": "mobile-voice-nlp"
+              }
+            },
+            {
+              "id": "v1-c-voice-pos-dst",
+              "ref": {
+                "item": "android-pos"
+              }
+            }
+          ],
+          "description": "Parsed Spanish Order"
+        },
+        {
+          "id": "v1-c-pos-sqlite",
+          "color": "col-emerald",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-pos-sqlite-src",
+              "ref": {
+                "item": "android-pos"
+              }
+            },
+            {
+              "id": "v1-c-pos-sqlite-dst",
+              "ref": {
+                "item": "mobile-sqldelight"
+              }
+            }
+          ],
+          "description": "Offline SQLDelight"
+        },
+        {
+          "id": "v1-c-pos-api",
+          "color": "col-mobile",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-pos-api-src",
+              "ref": {
+                "item": "android-pos"
+              }
+            },
+            {
+              "id": "v1-c-pos-api-dst",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            }
+          ],
+          "description": "Retrofit + JWT + Trace"
+        },
+        {
+          "id": "v1-c-bruno-api",
+          "color": "col-edge",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-bruno-api-src",
+              "ref": {
+                "item": "bruno-collection"
+              }
+            },
+            {
+              "id": "v1-c-bruno-api-dst",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            }
+          ],
+          "description": "Auth & Endpoint Tests"
+        },
+        {
+          "id": "v1-c-bruno-oas",
+          "color": "col-edge",
+          "width": 2,
+          "style": "DOTTED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-bruno-oas-src",
+              "ref": {
+                "item": "bruno-collection"
+              }
+            },
+            {
+              "id": "v1-c-bruno-oas-dst",
+              "ref": {
+                "item": "scalar-openapi"
+              }
+            }
+          ],
+          "description": "check-sync.ps1"
+        },
+        {
+          "id": "v1-c-api-oas",
+          "color": "col-go",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-api-oas-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v1-c-api-oas-dst",
+              "ref": {
+                "item": "scalar-openapi"
+              }
+            }
+          ],
+          "description": "swag init (/docs)"
+        },
+        {
+          "id": "v1-c-api-pg",
+          "color": "col-pg",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-api-pg-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v1-c-api-pg-dst",
+              "ref": {
+                "item": "postgresql-db"
+              }
+            }
+          ],
+          "description": "pgx/v5 Pool (:5432)"
+        },
+        {
+          "id": "v1-c-api-sheets",
+          "color": "col-emerald",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-api-sheets-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v1-c-api-sheets-dst",
+              "ref": {
+                "item": "google-sheets-sync"
+              }
+            }
+          ],
+          "description": "Batch Sync / Cron"
+        },
+        {
+          "id": "v1-c-api-loki",
+          "color": "col-obs",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-api-loki-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v1-c-api-loki-dst",
+              "ref": {
+                "item": "loki-promtail"
+              }
+            }
+          ],
+          "description": "Zap JSON Logs"
+        },
+        {
+          "id": "v1-c-loki-graf",
+          "color": "col-obs",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-loki-graf-src",
+              "ref": {
+                "item": "loki-promtail"
+              }
+            },
+            {
+              "id": "v1-c-loki-graf-dst",
+              "ref": {
+                "item": "grafana-ops"
+              }
+            }
+          ],
+          "description": "LogQL Dashboards"
+        }
+      ]
+    },
+    {
+      "id": "view-prod-vps-topology",
+      "name": "2. Production VPS Security Topology",
+      "description": "Zero-trust Hostinger VPS deployment: Caddy HTTPS ingress, 127.0.0.1 loopback containers, and SSH-tunneled observability.",
+      "rectangles": [
+        {
+          "id": "v2-zone-public",
+          "color": "zone-client",
+          "from": {
+            "x": -10,
+            "y": -5
+          },
+          "to": {
+            "x": -7,
+            "y": 5
+          }
+        },
+        {
+          "id": "v2-zone-dmz",
+          "color": "zone-edge",
+          "from": {
+            "x": -4,
+            "y": -3
+          },
+          "to": {
+            "x": -1,
+            "y": 3
+          }
+        },
+        {
+          "id": "v2-zone-loopback",
+          "color": "zone-api",
+          "from": {
+            "x": 2,
+            "y": -5
+          },
+          "to": {
+            "x": 9,
+            "y": 3
+          }
+        },
+        {
+          "id": "v2-zone-ops",
+          "color": "zone-ops",
+          "from": {
+            "x": 2,
+            "y": 6
+          },
+          "to": {
+            "x": 9,
+            "y": 11
+          }
+        }
+      ],
+      "textBoxes": [
+        {
+          "id": "v2-txt-pub",
+          "tile": {
+            "x": -10,
+            "y": -6
+          },
+          "content": "Public Internet & Clients",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v2-txt-dmz",
+          "tile": {
+            "x": -4,
+            "y": -4
+          },
+          "content": "HTTPS Edge (:443)",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v2-txt-loop",
+          "tile": {
+            "x": 2,
+            "y": -6
+          },
+          "content": "VPS Loopback Pod (127.0.0.1)",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v2-txt-ops",
+          "tile": {
+            "x": 2,
+            "y": 5
+          },
+          "content": "Zero-Trust Ops (SSH Tunnel Only)",
+          "fontSize": 0.6,
+          "orientation": "X"
+        }
+      ],
+      "items": [
+        {
+          "id": "ayurami-web",
+          "tile": {
+            "x": -9,
+            "y": -4
+          }
+        },
+        {
+          "id": "public-dns",
+          "tile": {
+            "x": -8,
+            "y": 0
+          }
+        },
+        {
+          "id": "android-pos",
+          "tile": {
+            "x": -9,
+            "y": 4
+          }
+        },
+        {
+          "id": "caddy-proxy",
+          "tile": {
+            "x": -2,
+            "y": 0
+          }
+        },
+        {
+          "id": "prod-web-nginx",
+          "tile": {
+            "x": 4,
+            "y": -3
+          }
+        },
+        {
+          "id": "go-rest-api",
+          "tile": {
+            "x": 4,
+            "y": 1
+          }
+        },
+        {
+          "id": "postgresql-db",
+          "tile": {
+            "x": 8,
+            "y": 1
+          }
+        },
+        {
+          "id": "google-sheets-sync",
+          "tile": {
+            "x": 8,
+            "y": -3
+          }
+        },
+        {
+          "id": "ssh-bastion-tunnel",
+          "tile": {
+            "x": -3,
+            "y": 8
+          }
+        },
+        {
+          "id": "loki-promtail",
+          "tile": {
+            "x": 4,
+            "y": 7
+          }
+        },
+        {
+          "id": "grafana-ops",
+          "tile": {
+            "x": 7,
+            "y": 7
+          }
+        },
+        {
+          "id": "cockpit-podman",
+          "tile": {
+            "x": 7,
+            "y": 10
+          }
+        }
+      ],
+      "connectors": [
+        {
+          "id": "v2-c-web-dns",
+          "color": "col-banana",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-web-dns-src",
+              "ref": {
+                "item": "ayurami-web"
+              }
+            },
+            {
+              "id": "v2-c-web-dns-dst",
+              "ref": {
+                "item": "public-dns"
+              }
+            }
+          ],
+          "description": "admin.ayurami.com"
+        },
+        {
+          "id": "v2-c-pos-dns",
+          "color": "col-mobile",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-pos-dns-src",
+              "ref": {
+                "item": "android-pos"
+              }
+            },
+            {
+              "id": "v2-c-pos-dns-dst",
+              "ref": {
+                "item": "public-dns"
+              }
+            }
+          ],
+          "description": "api.ayurami.com"
+        },
+        {
+          "id": "v2-c-dns-caddy",
+          "color": "col-edge",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-dns-caddy-src",
+              "ref": {
+                "item": "public-dns"
+              }
+            },
+            {
+              "id": "v2-c-dns-caddy-dst",
+              "ref": {
+                "item": "caddy-proxy"
+              }
+            }
+          ],
+          "description": "TLS 1.3 (:443)"
+        },
+        {
+          "id": "v2-c-caddy-web",
+          "color": "col-emerald",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-caddy-web-src",
+              "ref": {
+                "item": "caddy-proxy"
+              }
+            },
+            {
+              "id": "v2-c-caddy-web-dst",
+              "ref": {
+                "item": "prod-web-nginx"
+              }
+            }
+          ],
+          "description": "127.0.0.1:3000"
+        },
+        {
+          "id": "v2-c-caddy-api",
+          "color": "col-go",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-caddy-api-src",
+              "ref": {
+                "item": "caddy-proxy"
+              }
+            },
+            {
+              "id": "v2-c-caddy-api-dst",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            }
+          ],
+          "description": "127.0.0.1:8080"
+        },
+        {
+          "id": "v2-c-api-pg",
+          "color": "col-pg",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-api-pg-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v2-c-api-pg-dst",
+              "ref": {
+                "item": "postgresql-db"
+              }
+            }
+          ],
+          "description": "127.0.0.1:5432"
+        },
+        {
+          "id": "v2-c-api-sheets",
+          "color": "col-emerald",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-api-sheets-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v2-c-api-sheets-dst",
+              "ref": {
+                "item": "google-sheets-sync"
+              }
+            }
+          ],
+          "description": "HTTPS OAuth2"
+        },
+        {
+          "id": "v2-c-api-loki",
+          "color": "col-obs",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-api-loki-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v2-c-api-loki-dst",
+              "ref": {
+                "item": "loki-promtail"
+              }
+            }
+          ],
+          "description": "Promtail Scrape"
+        },
+        {
+          "id": "v2-c-loki-graf",
+          "color": "col-obs",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-loki-graf-src",
+              "ref": {
+                "item": "loki-promtail"
+              }
+            },
+            {
+              "id": "v2-c-loki-graf-dst",
+              "ref": {
+                "item": "grafana-ops"
+              }
+            }
+          ],
+          "description": "LogQL Query"
+        },
+        {
+          "id": "v2-c-ssh-graf",
+          "color": "col-obs",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-ssh-graf-src",
+              "ref": {
+                "item": "ssh-bastion-tunnel"
+              }
+            },
+            {
+              "id": "v2-c-ssh-graf-dst",
+              "ref": {
+                "item": "grafana-ops"
+              }
+            }
+          ],
+          "description": "SSH -L 3005"
+        },
+        {
+          "id": "v2-c-ssh-cockpit",
+          "color": "col-obs",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-ssh-cockpit-src",
+              "ref": {
+                "item": "ssh-bastion-tunnel"
+              }
+            },
+            {
+              "id": "v2-c-ssh-cockpit-dst",
+              "ref": {
+                "item": "cockpit-podman"
+              }
+            }
+          ],
+          "description": "SSH -L 9090"
+        }
+      ]
+    },
+    {
+      "id": "view-local-dev-stack",
+      "name": "3. Local Dev & Quality Gates",
+      "description": "Local developer workflow orchestrated by dev.ps1, banana-pod.yaml, Lefthook TDT/Secret gates, and FossFLOW Studio (:8090).",
+      "rectangles": [
+        {
+          "id": "v3-zone-host",
+          "color": "zone-client",
+          "from": {
+            "x": -9,
+            "y": -5
+          },
+          "to": {
+            "x": -5,
+            "y": 7
+          }
+        },
+        {
+          "id": "v3-zone-pod",
+          "color": "zone-api",
+          "from": {
+            "x": -2,
+            "y": -5
+          },
+          "to": {
+            "x": 4,
+            "y": 4
+          }
+        },
+        {
+          "id": "v3-zone-tools",
+          "color": "zone-data",
+          "from": {
+            "x": 7,
+            "y": -5
+          },
+          "to": {
+            "x": 11,
+            "y": 7
+          }
+        }
+      ],
+      "textBoxes": [
+        {
+          "id": "v3-txt-host",
+          "tile": {
+            "x": -9,
+            "y": -6
+          },
+          "content": "Developer Host & Git Gates",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v3-txt-pod",
+          "tile": {
+            "x": -2,
+            "y": -6
+          },
+          "content": "Podman banana-pod (dev.ps1)",
+          "fontSize": 0.6,
+          "orientation": "X"
+        },
+        {
+          "id": "v3-txt-tools",
+          "tile": {
+            "x": 7,
+            "y": -6
+          },
+          "content": "Observability & 3D Studio",
+          "fontSize": 0.6,
+          "orientation": "X"
+        }
+      ],
+      "items": [
+        {
+          "id": "ayurami-web",
+          "tile": {
+            "x": -7,
+            "y": -3
+          }
+        },
+        {
+          "id": "bruno-collection",
+          "tile": {
+            "x": -7,
+            "y": 1
+          }
+        },
+        {
+          "id": "quality-gates",
+          "tile": {
+            "x": -7,
+            "y": 5
+          }
+        },
+        {
+          "id": "go-rest-api",
+          "tile": {
+            "x": 0,
+            "y": -3
+          }
+        },
+        {
+          "id": "scalar-openapi",
+          "tile": {
+            "x": 0,
+            "y": 2
+          }
+        },
+        {
+          "id": "postgresql-db",
+          "tile": {
+            "x": 3,
+            "y": -3
+          }
+        },
+        {
+          "id": "pgadmin-local",
+          "tile": {
+            "x": 3,
+            "y": 2
+          }
+        },
+        {
+          "id": "loki-promtail",
+          "tile": {
+            "x": 9,
+            "y": -3
+          }
+        },
+        {
+          "id": "grafana-ops",
+          "tile": {
+            "x": 9,
+            "y": 1
+          }
+        },
+        {
+          "id": "fossflow-studio",
+          "tile": {
+            "x": 9,
+            "y": 5
+          }
+        }
+      ],
+      "connectors": [
+        {
+          "id": "v3-c-web-api",
+          "color": "col-banana",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-web-api-src",
+              "ref": {
+                "item": "ayurami-web"
+              }
+            },
+            {
+              "id": "v3-c-web-api-dst",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            }
+          ],
+          "description": ":8081 -> :8082"
+        },
+        {
+          "id": "v3-c-bruno-api",
+          "color": "col-edge",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-bruno-api-src",
+              "ref": {
+                "item": "bruno-collection"
+              }
+            },
+            {
+              "id": "v3-c-bruno-api-dst",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            }
+          ],
+          "description": "Local Env (:8082)"
+        },
+        {
+          "id": "v3-c-bruno-oas",
+          "color": "col-edge",
+          "width": 2,
+          "style": "DOTTED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-bruno-oas-src",
+              "ref": {
+                "item": "bruno-collection"
+              }
+            },
+            {
+              "id": "v3-c-bruno-oas-dst",
+              "ref": {
+                "item": "scalar-openapi"
+              }
+            }
+          ],
+          "description": "check-sync.ps1"
+        },
+        {
+          "id": "v3-c-gates-api",
+          "color": "col-emerald",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-gates-api-src",
+              "ref": {
+                "item": "quality-gates"
+              }
+            },
+            {
+              "id": "v3-c-gates-api-dst",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            }
+          ],
+          "description": "TDT >=80% & Secret Scan"
+        },
+        {
+          "id": "v3-c-api-oas",
+          "color": "col-go",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-api-oas-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v3-c-api-oas-dst",
+              "ref": {
+                "item": "scalar-openapi"
+              }
+            }
+          ],
+          "description": "/docs/swagger.json"
+        },
+        {
+          "id": "v3-c-api-pg",
+          "color": "col-pg",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-api-pg-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v3-c-api-pg-dst",
+              "ref": {
+                "item": "postgresql-db"
+              }
+            }
+          ],
+          "description": "Pod localhost:5432"
+        },
+        {
+          "id": "v3-c-pgadmin-pg",
+          "color": "col-pg",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-pgadmin-pg-src",
+              "ref": {
+                "item": "pgadmin-local"
+              }
+            },
+            {
+              "id": "v3-c-pgadmin-pg-dst",
+              "ref": {
+                "item": "postgresql-db"
+              }
+            }
+          ],
+          "description": ":5050 -> :5432"
+        },
+        {
+          "id": "v3-c-api-loki",
+          "color": "col-obs",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-api-loki-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v3-c-api-loki-dst",
+              "ref": {
+                "item": "loki-promtail"
+              }
+            }
+          ],
+          "description": "Logs -> :3100"
+        },
+        {
+          "id": "v3-c-loki-graf",
+          "color": "col-obs",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-loki-graf-src",
+              "ref": {
+                "item": "loki-promtail"
+              }
+            },
+            {
+              "id": "v3-c-loki-graf-dst",
+              "ref": {
+                "item": "grafana-ops"
+              }
+            }
+          ],
+          "description": "Grafana (:3000)"
+        },
+        {
+          "id": "v3-c-gates-foss",
+          "color": "col-banana",
+          "width": 2,
+          "style": "DOTTED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v3-c-gates-foss-src",
+              "ref": {
+                "item": "quality-gates"
+              }
+            },
+            {
+              "id": "v3-c-gates-foss-dst",
+              "ref": {
+                "item": "fossflow-studio"
+              }
+            }
+          ],
+          "description": "Git-Tracked JSON (:8090)"
+        }
+      ]
+    }
+  ]
+}

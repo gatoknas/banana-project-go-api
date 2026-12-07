@@ -1,0 +1,40 @@
+# Declarative Podman Kubernetes manifest for the FossFLOW Architecture Studio.
+# Mirrors the workspace banana-pod.yaml pattern for Podman 6.x compatibility.
+#
+# Run from banana-project-go-api/docs/architecture:
+#   podman kube play fossflow-pod.yaml
+#   podman kube down fossflow-pod.yaml
+#
+# Or use the convenience orchestrator:
+#   .\fossflow-studio.ps1
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: fossflow-banana-pod
+  labels:
+    app: banana-project-architecture
+spec:
+  containers:
+    - name: fossflow-banana
+      image: docker.io/stnsmith/fossflow:latest
+      env:
+        - name: NODE_ENV
+          value: production
+        - name: ENABLE_SERVER_STORAGE
+          value: "true"
+        - name: STORAGE_PATH
+          value: /data/diagrams
+        - name: ENABLE_GIT_BACKUP
+          value: "false"
+      ports:
+        - containerPort: 80
+          hostPort: 8090
+      volumeMounts:
+        - name: diagrams-dir
+          mountPath: /data/diagrams
+  volumes:
+    - name: diagrams-dir
+      hostPath:
+        path: ./diagrams
+        type: DirectoryOrCreate
