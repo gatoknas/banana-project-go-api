@@ -161,7 +161,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Calculates total revenue, transaction counts, average ticket, period-over-period growth, and timeline buckets (hourly, daily, or monthly) from email receipts. Requires ayurami-admin or ayurami-salesperson role.",
+                "description": "Calculates total revenue, transaction counts, average ticket, period-over-period growth, and timeline buckets (hourly, daily, or monthly) from email receipts. Optionally triggers a non-blocking background Google Sheets sync when data is stale (\u003e5 minutes). Requires ayurami-admin or ayurami-salesperson role.",
                 "produces": [
                     "application/json"
                 ],
@@ -191,6 +191,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Timeline bucket interval (hour, day, month)",
                         "name": "interval",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Trigger non-blocking background Google Sheets sync if last sync is stale (\u003e5m)",
+                        "name": "auto_sync",
                         "in": "query"
                     }
                 ],
@@ -2163,8 +2169,14 @@ const docTemplate = `{
                 "growthPercentage": {
                     "type": "number"
                 },
+                "lastSyncedAt": {
+                    "type": "string"
+                },
                 "previousPeriodRevenue": {
                     "type": "number"
+                },
+                "syncInProgress": {
+                    "type": "boolean"
                 },
                 "timeline": {
                     "type": "array",

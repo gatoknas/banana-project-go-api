@@ -133,16 +133,17 @@ func (h *EmailReceiptHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Summary handles GET /api/v1/email-receipts/summary
 // @Summary      Get revenue summary and analytics
-// @Description  Calculates total revenue, transaction counts, average ticket, period-over-period growth, and timeline buckets (hourly, daily, or monthly) from email receipts. Requires ayurami-admin or ayurami-salesperson role.
+// @Description  Calculates total revenue, transaction counts, average ticket, period-over-period growth, and timeline buckets (hourly, daily, or monthly) from email receipts. Optionally triggers a non-blocking background Google Sheets sync when data is stale (>5 minutes). Requires ayurami-admin or ayurami-salesperson role.
 // @Tags         email-receipts
 // @Produce      json
 // @Security     BearerAuth
-// @Param        from      query     string  false  "Start date (YYYY-MM-DD, inclusive)"
-// @Param        to        query     string  false  "End date (YYYY-MM-DD, inclusive)"
-// @Param        interval  query     string  false  "Timeline bucket interval (hour, day, month)" Enums(hour, day, month)
-// @Success      200       {object}  models.RevenueSummary
-// @Failure      400       {string}  string "Bad request: invalid date or date range"
-// @Failure      500       {string}  string "Internal server error"
+// @Param        from       query     string   false  "Start date (YYYY-MM-DD, inclusive)"
+// @Param        to         query     string   false  "End date (YYYY-MM-DD, inclusive)"
+// @Param        interval   query     string   false  "Timeline bucket interval (hour, day, month)" Enums(hour, day, month)
+// @Param        auto_sync  query     boolean  false  "Trigger non-blocking background Google Sheets sync if last sync is stale (>5m)"
+// @Success      200        {object}  models.RevenueSummary
+// @Failure      400        {string}  string "Bad request: invalid date or date range"
+// @Failure      500        {string}  string "Internal server error"
 // @Router       /api/v1/email-receipts/summary [get]
 func (h *EmailReceiptHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -152,6 +153,7 @@ func (h *EmailReceiptHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	if v := strings.TrimSpace(r.URL.Query().Get("from")); v != "" {
 		t, err := time.ParseInLocation("2006-01-02", v, sheets.Colombia)
 		if err != nil {
+			log.Warn("invalid 'from' query parameter in revenue summary", zap.String("from", v), zap.Error(err))
 			http.Error(w, "Bad request: invalid 'from' date, expected YYYY-MM-DD", http.StatusBadRequest)
 			return
 		}
@@ -160,11 +162,21 @@ func (h *EmailReceiptHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	if v := strings.TrimSpace(r.URL.Query().Get("to")); v != "" {
 		t, err := time.ParseInLocation("2006-01-02", v, sheets.Colombia)
 		if err != nil {
+			log.Warn("invalid 'to' query parameter in revenue summary", zap.String("to", v), zap.Error(err))
 			http.Error(w, "Bad request: invalid 'to' date, expected YYYY-MM-DD", http.StatusBadRequest)
 			return
 		}
 		t = t.AddDate(0, 0, 1) // make the "to" day inclusive
 		to = &t
+	}
+
+	rawAutoSync := strings.TrimSpace(r.URL.Query().Get("auto_sync"))
+	if strings.EqualFold(rawAutoSync, "true") || rawAutoSync == "1" {
+		if triggered := h.service.TriggerAsyncSyncIfStale(ctx, service.DefaultSyncCooldown); triggered {
+			log.Info("triggered stale-while-revalidate background receipt sync",
+				zap.String("event", "auto_sync_triggered"),
+			)
+		}
 	}
 
 	interval := strings.TrimSpace(r.URL.Query().Get("interval"))

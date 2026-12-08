@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -292,6 +293,9 @@ func setupRouter(logger *zap.Logger) http.Handler {
 	protectedMux.Handle("GET /email-receipts/summary", salesAndAdmin(http.HandlerFunc(emailHandler.Summary)))
 
 	if sheetsClient != nil {
+		if emailService.TriggerAsyncSyncIfStale(context.Background(), 0) {
+			logger.Info("triggered initial startup Google Sheets receipt sync")
+		}
 		startEmailSyncScheduler(emailService, logger)
 	}
 
@@ -307,12 +311,15 @@ func setupRouter(logger *zap.Logger) http.Handler {
 	return mux
 }
 
-// startEmailSyncScheduler starts the background receipt sync using EMAIL_SYNC_CRON.
+// startEmailSyncScheduler starts the background receipt sync using EMAIL_SYNC_CRON (defaults to every 15 minutes).
 func startEmailSyncScheduler(svc *service.EmailReceiptService, logger *zap.Logger) {
-	expr := os.Getenv("EMAIL_SYNC_CRON")
-	if expr == "" {
-		logger.Info("Scheduled email sync disabled (EMAIL_SYNC_CRON is empty)")
+	expr := strings.TrimSpace(os.Getenv("EMAIL_SYNC_CRON"))
+	if strings.EqualFold(expr, "off") || strings.EqualFold(expr, "disabled") || strings.EqualFold(expr, "false") || strings.EqualFold(expr, "none") {
+		logger.Info("Scheduled email sync explicitly disabled via EMAIL_SYNC_CRON", zap.String("value", expr))
 		return
+	}
+	if expr == "" {
+		expr = "*/15 * * * *"
 	}
 
 	scheduler := cron.New()

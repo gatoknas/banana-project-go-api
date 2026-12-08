@@ -392,8 +392,12 @@ definitions:
         type: string
       growthPercentage:
         type: number
+      lastSyncedAt:
+        type: string
       previousPeriodRevenue:
         type: number
+      syncInProgress:
+        type: boolean
       timeline:
         items:
           $ref: '#/definitions/models.DailyRevenueBucket'
@@ -799,7 +803,8 @@ paths:
     get:
       description: Calculates total revenue, transaction counts, average ticket, period-over-period
         growth, and timeline buckets (hourly, daily, or monthly) from email receipts.
-        Requires ayurami-admin or ayurami-salesperson role.
+        Optionally triggers a non-blocking background Google Sheets sync when data
+        is stale (>5 minutes). Requires ayurami-admin or ayurami-salesperson role.
       parameters:
       - description: Start date (YYYY-MM-DD, inclusive)
         in: query
@@ -817,6 +822,11 @@ paths:
         in: query
         name: interval
         type: string
+      - description: Trigger non-blocking background Google Sheets sync if last sync
+          is stale (>5m)
+        in: query
+        name: auto_sync
+        type: boolean
       produces:
       - application/json
       responses:
