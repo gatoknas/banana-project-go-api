@@ -17,12 +17,13 @@ import (
 
 // Server serves the local receipt-scanner companion UI and JSON API.
 type Server struct {
-	extractor Extractor
-	apiClient AyuramiClient
-	memory    *MemoryStore
-	uiHTML    []byte
-	logger    *zap.Logger
-	nowFunc   func() time.Time
+	extractor  Extractor
+	apiClient  AyuramiClient
+	memory     *MemoryStore
+	uiHTML     []byte
+	faviconPNG []byte
+	logger     *zap.Logger
+	nowFunc    func() time.Time
 }
 
 // NewServer constructs a receiptscanner HTTP Server with injected dependencies.
@@ -43,10 +44,16 @@ func NewServer(extractor Extractor, apiClient AyuramiClient, memory *MemoryStore
 	}
 }
 
+// SetFavicon configures the PNG bytes served at GET /favicon.png.
+func (s *Server) SetFavicon(pngBytes []byte) {
+	s.faviconPNG = pngBytes
+}
+
 // Handler returns the configured http.Handler for the companion app.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", s.handleIndex)
+	mux.HandleFunc("GET /favicon.png", s.handleFavicon)
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
@@ -65,6 +72,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(s.uiHTML)
+}
+
+func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
+	if len(s.faviconPNG) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(s.faviconPNG)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

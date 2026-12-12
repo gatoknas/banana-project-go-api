@@ -60,6 +60,9 @@ ollama pull qwen3-vl:4b-instruct
 
 # 2. Launch the companion app and open the UI
 go run ./cmd/receipt-scanner -open
+
+# 3. Or install the Windows Desktop shortcut (custom icon + auto-starts Ollama & app window)
+.\cmd\receipt-scanner\install-desktop-shortcut.ps1
 ```
 
 Key capabilities:

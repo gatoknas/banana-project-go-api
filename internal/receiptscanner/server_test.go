@@ -96,6 +96,7 @@ func TestServerEndpoints(t *testing.T) {
 		wantSubstr string
 	}{
 		{name: "Index serves embedded HTML", method: http.MethodGet, path: "/", wantStatus: http.StatusOK, wantSubstr: "Ayurami"},
+		{name: "Favicon returns 404 when not set", method: http.MethodGet, path: "/favicon.png", wantStatus: http.StatusNotFound},
 		{name: "Unknown path returns 404", method: http.MethodGet, path: "/nope", wantStatus: http.StatusNotFound},
 		{name: "Health reports Ollama and auth status", method: http.MethodGet, path: "/api/health", wantStatus: http.StatusOK, wantSubstr: `"ollamaOk":true`},
 		{name: "Login succeeds with valid JSON", method: http.MethodPost, path: "/api/auth/login", body: `{"baseUrl":"https://api.ayurami.com","username":"admin","password":"secret"}`, wantStatus: http.StatusOK, wantSubstr: `"authenticated":true`},
@@ -275,6 +276,17 @@ func TestServerErrorPathsAndDateParsing(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Favicon serves PNG bytes when configured", func(t *testing.T) {
+		srv := newTestServer(t, &mockExtractor{}, &mockAyuramiClient{})
+		srv.SetFavicon([]byte{0x89, 0x50, 0x4E, 0x47})
+		req := httptest.NewRequest(http.MethodGet, "/favicon.png", nil)
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("got status=%d content-type=%q, want 200 image/png", rr.Code, rr.Header().Get("Content-Type"))
+		}
+	})
 }
 
 func TestServerScanEndpoint(t *testing.T) {

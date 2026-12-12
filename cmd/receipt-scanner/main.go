@@ -27,6 +27,9 @@ import (
 //go:embed web/index.html
 var embeddedUIHTML []byte
 
+//go:embed web/favicon.png
+var embeddedFaviconPNG []byte
+
 type config struct {
 	addr       string
 	ollamaURL  string
@@ -71,6 +74,7 @@ func main() {
 	extractor := receiptscanner.NewOllamaExtractor(cfg.ollamaURL, cfg.model, nil, logger)
 	apiClient := receiptscanner.NewHTTPAyuramiClient(cfg.targetAPI, nil, logger)
 	srv := receiptscanner.NewServer(extractor, apiClient, memStore, embeddedUIHTML, logger)
+	srv.SetFavicon(embeddedFaviconPNG)
 
 	httpServer := &http.Server{
 		Addr:              cfg.addr,
