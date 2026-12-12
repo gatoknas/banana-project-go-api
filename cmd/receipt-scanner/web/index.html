@@ -193,9 +193,12 @@
       <input id="fileInput" type="file" accept="image/*" multiple style="display:none;" />
     </div>
 
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:6px; flex-wrap:wrap;">
       <strong style="font-size:13px;">Cola de Recibos</strong>
-      <button id="scanAllBtn" class="sm" type="button">▶ Leer Pendientes</button>
+      <div style="display:flex; gap:6px;">
+        <button id="clearDoneBtn" class="sm" type="button" title="Quitar recibos ya registrados" disabled>🧹 Limpiar Registradas</button>
+        <button id="scanAllBtn" class="sm" type="button">▶ Leer Pendientes</button>
+      </div>
     </div>
     <div id="queueList" class="queue-list"></div>
   </section>
@@ -206,6 +209,11 @@
       <span>2. Revisión, Cruce con BD y Registro</span>
       <span id="scanTelemetry" class="tag info">Selecciona o captura un recibo</span>
     </h2>
+
+    <div id="postSubmitBanner" class="banner ok" style="display:none; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+      <span id="postSubmitText"></span>
+      <button id="openNextPendingBtn" class="primary sm" type="button" style="display:none;">Abrir siguiente pendiente →</button>
+    </div>
 
     <div id="emptyState" style="padding:36px; text-align:center; color:var(--muted);">
       Captura una factura con tu cámara o sube una foto para extraer proveedor, productos y totales automáticamente.
@@ -534,9 +542,39 @@ function enqueueBlob(blob, label, rotateDeg, highContrast) {
   };
   state.queue.push(item);
   state.activeId = item.id;
+  state.lastSubmitted = null;
   renderQueue();
   renderActiveReview();
   return item;
+}
+
+function removeQueueItem(id) {
+  const idx = state.queue.findIndex(q => q.id === id);
+  if (idx === -1) return;
+  const target = state.queue[idx];
+  if (target.status === 'scanning') return;
+  if (target.url) URL.revokeObjectURL(target.url);
+  state.queue.splice(idx, 1);
+  if (state.activeId === id) {
+    state.activeId = null;
+  }
+  renderQueue();
+  renderActiveReview();
+}
+
+function clearRegisteredItems() {
+  const remaining = [];
+  for (const item of state.queue) {
+    if (item.status === 'registered') {
+      if (item.url) URL.revokeObjectURL(item.url);
+      if (state.activeId === item.id) state.activeId = null;
+    } else {
+      remaining.push(item);
+    }
+  }
+  state.queue = remaining;
+  renderQueue();
+  renderActiveReview();
 }
 
 async function scanQueueItem(item) {
@@ -609,6 +647,17 @@ $('scanAllBtn').addEventListener('click', async () => {
   }
 });
 
+$('clearDoneBtn').addEventListener('click', clearRegisteredItems);
+
+$('openNextPendingBtn').addEventListener('click', () => {
+  const next = state.queue.find(q => q.status === 'ready' || q.status === 'queued' || q.status === 'error');
+  if (!next) return;
+  state.activeId = next.id;
+  state.lastSubmitted = null;
+  renderQueue();
+  renderActiveReview();
+});
+
 $('dropzone').addEventListener('click', () => $('fileInput').click());
 $('dropzone').addEventListener('dragover', e => { e.preventDefault(); $('dropzone').classList.add('dragover'); });
 $('dropzone').addEventListener('dragleave', () => $('dropzone').classList.remove('dragover'));
@@ -632,6 +681,8 @@ $('fileInput').addEventListener('change', async () => {
 
 function renderQueue() {
   $('queueCounter').textContent = `${state.queue.length} en cola`;
+  const hasRegistered = state.queue.some(q => q.status === 'registered');
+  $('clearDoneBtn').disabled = !hasRegistered;
   const list = $('queueList');
   list.innerHTML = '';
   state.queue.forEach(item => {
@@ -646,8 +697,18 @@ function renderQueue() {
     if (item.status === 'error') badge = '<span class="tag candidate">Error</span>';
 
     const title = item.match?.receipt?.supplierName || item.label;
-    div.innerHTML = `<img class="q-thumb" src="${item.url}" /><div class="q-meta"><div class="q-title">${escapeHtml(title)}</div>${badge}</div>`;
-    div.addEventListener('click', () => { state.activeId = item.id; renderQueue(); renderActiveReview(); });
+    const delDisabled = item.status === 'scanning' ? 'disabled' : '';
+    div.innerHTML = `<img class="q-thumb" src="${item.url}" /><div class="q-meta"><div class="q-title">${escapeHtml(title)}</div>${badge}</div><button type="button" class="danger sm q-del" title="Quitar recibo de la cola" ${delDisabled}>✕</button>`;
+    div.addEventListener('click', () => {
+      state.activeId = item.id;
+      state.lastSubmitted = null;
+      renderQueue();
+      renderActiveReview();
+    });
+    div.querySelector('.q-del').addEventListener('click', e => {
+      e.stopPropagation();
+      removeQueueItem(item.id);
+    });
     list.appendChild(div);
   });
 }
@@ -660,8 +721,19 @@ function renderActiveReview() {
   if (!item) {
     $('emptyState').style.display = 'block';
     $('reviewArea').style.display = 'none';
+    $('scanTelemetry').textContent = state.lastSubmitted ? 'Compra registrada — listo' : 'Selecciona o captura un recibo';
+
+    if (state.lastSubmitted) {
+      const nextPending = state.queue.find(q => q.status === 'ready' || q.status === 'queued' || q.status === 'error');
+      $('postSubmitBanner').style.display = 'flex';
+      $('postSubmitText').textContent = `✅ Compra #${state.lastSubmitted.id} (${state.lastSubmitted.supplierName || 'Proveedor'} · ${fmtCOP(state.lastSubmitted.total)}) registrada exitosamente en Ayurami — listo para el siguiente recibo.`;
+      $('openNextPendingBtn').style.display = nextPending ? 'inline-block' : 'none';
+    } else {
+      $('postSubmitBanner').style.display = 'none';
+    }
     return;
   }
+  $('postSubmitBanner').style.display = 'none';
   $('emptyState').style.display = 'none';
   $('reviewArea').style.display = 'block';
   $('reviewPhoto').src = item.url;
@@ -967,8 +1039,17 @@ $('submitPurchaseBtn').addEventListener('click', async () => {
     return;
   }
 
+  const sup = state.catalog.suppliers.find(s => Number(s.id) === Number(it.draft.supplierId));
+  const submittedTotal = (it.draft.items || []).reduce((acc, r) => acc + (Number(r.quantityPurchased) || 0) * (Number(r.unitCost) || 0), 0);
+
   it.status = 'registered';
   it.registeredId = data.id;
+  state.activeId = null;
+  state.lastSubmitted = {
+    id: data.id,
+    supplierName: sup ? sup.companyName : (it.match?.receipt?.supplierName || ''),
+    total: submittedTotal
+  };
   renderQueue();
   await refreshCatalog();
   renderActiveReview();
