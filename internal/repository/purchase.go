@@ -36,14 +36,14 @@ func NewSQLPurchaseRepository(db *sql.DB) *SQLPurchaseRepository {
 
 // CreatePurchase inserts a new purchase header.
 func (r *SQLPurchaseRepository) CreatePurchase(ctx context.Context, tx *sql.Tx, p *models.Purchase) (int64, error) {
-	query := `INSERT INTO purchases (supplier_id, purchase_date, invoice_number, total_amount, notes) 
-	          VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`
+	query := `INSERT INTO purchases (supplier_id, purchase_date, invoice_number, total_amount, tax_amount, tax_included, notes) 
+	          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at`
 	var id int64
 	var err error
 	if tx != nil {
-		err = tx.QueryRowContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.Notes).Scan(&id, &p.CreatedAt)
+		err = tx.QueryRowContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.TaxAmount, p.TaxIncluded, p.Notes).Scan(&id, &p.CreatedAt)
 	} else {
-		err = r.db.QueryRowContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.Notes).Scan(&id, &p.CreatedAt)
+		err = r.db.QueryRowContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.TaxAmount, p.TaxIncluded, p.Notes).Scan(&id, &p.CreatedAt)
 	}
 	if err != nil {
 		return 0, err
@@ -54,14 +54,14 @@ func (r *SQLPurchaseRepository) CreatePurchase(ctx context.Context, tx *sql.Tx, 
 
 // CreatePurchaseDetail inserts a line item into purchase_details.
 func (r *SQLPurchaseRepository) CreatePurchaseDetail(ctx context.Context, tx *sql.Tx, pd *models.PurchaseDetail) (int64, error) {
-	query := `INSERT INTO purchase_details (purchase_id, product_id, purchase_unit_id, quantity_purchased, unit_cost, conversion_factor) 
-	          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`
+	query := `INSERT INTO purchase_details (purchase_id, product_id, purchase_unit_id, quantity_purchased, unit_cost, conversion_factor, tax_rate, tax_amount) 
+	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`
 	var id int64
 	var err error
 	if tx != nil {
-		err = tx.QueryRowContext(ctx, query, pd.PurchaseID, pd.ProductID, pd.PurchaseUnitID, pd.QuantityPurchased, pd.UnitCost, pd.ConversionFactor).Scan(&id)
+		err = tx.QueryRowContext(ctx, query, pd.PurchaseID, pd.ProductID, pd.PurchaseUnitID, pd.QuantityPurchased, pd.UnitCost, pd.ConversionFactor, pd.TaxRate, pd.TaxAmount).Scan(&id)
 	} else {
-		err = r.db.QueryRowContext(ctx, query, pd.PurchaseID, pd.ProductID, pd.PurchaseUnitID, pd.QuantityPurchased, pd.UnitCost, pd.ConversionFactor).Scan(&id)
+		err = r.db.QueryRowContext(ctx, query, pd.PurchaseID, pd.ProductID, pd.PurchaseUnitID, pd.QuantityPurchased, pd.UnitCost, pd.ConversionFactor, pd.TaxRate, pd.TaxAmount).Scan(&id)
 	}
 	if err != nil {
 		return 0, err
@@ -121,7 +121,7 @@ func (r *SQLPurchaseRepository) AddStock(ctx context.Context, tx *sql.Tx, produc
 // ListPurchases retrieves purchases with optional supplier and date range filters.
 func (r *SQLPurchaseRepository) ListPurchases(ctx context.Context, supplierID *int64, fromDate, toDate *time.Time) ([]models.Purchase, error) {
 	query := `SELECT p.id, p.supplier_id, s.company_name, p.purchase_date, p.invoice_number, 
-	                 p.total_amount, p.notes, p.created_at 
+	                 p.total_amount, p.tax_amount, p.tax_included, p.notes, p.created_at 
 	          FROM purchases p 
 	          JOIN suppliers s ON s.id = p.supplier_id 
 	          WHERE 1=1`
@@ -159,7 +159,7 @@ func (r *SQLPurchaseRepository) ListPurchases(ctx context.Context, supplierID *i
 		var p models.Purchase
 		err := rows.Scan(
 			&p.ID, &p.SupplierID, &p.SupplierName, &p.PurchaseDate,
-			&p.InvoiceNumber, &p.TotalAmount, &p.Notes, &p.CreatedAt,
+			&p.InvoiceNumber, &p.TotalAmount, &p.TaxAmount, &p.TaxIncluded, &p.Notes, &p.CreatedAt,
 		)
 		if err != nil {
 			return nil, err
@@ -177,14 +177,14 @@ func (r *SQLPurchaseRepository) ListPurchases(ctx context.Context, supplierID *i
 // GetPurchaseByID retrieves a single purchase header by ID.
 func (r *SQLPurchaseRepository) GetPurchaseByID(ctx context.Context, id int64) (*models.Purchase, error) {
 	query := `SELECT p.id, p.supplier_id, s.company_name, p.purchase_date, p.invoice_number, 
-	                 p.total_amount, p.notes, p.created_at 
+	                 p.total_amount, p.tax_amount, p.tax_included, p.notes, p.created_at 
 	          FROM purchases p 
 	          JOIN suppliers s ON s.id = p.supplier_id 
 	          WHERE p.id = $1`
 	var p models.Purchase
 	err := r.db.QueryRowContext(ctx, query, id).Scan(
 		&p.ID, &p.SupplierID, &p.SupplierName, &p.PurchaseDate,
-		&p.InvoiceNumber, &p.TotalAmount, &p.Notes, &p.CreatedAt,
+		&p.InvoiceNumber, &p.TotalAmount, &p.TaxAmount, &p.TaxIncluded, &p.Notes, &p.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -195,7 +195,8 @@ func (r *SQLPurchaseRepository) GetPurchaseByID(ctx context.Context, id int64) (
 // GetPurchaseDetails retrieves all line items for a purchase.
 func (r *SQLPurchaseRepository) GetPurchaseDetails(ctx context.Context, purchaseID int64) ([]models.PurchaseDetail, error) {
 	query := `SELECT pd.id, pd.purchase_id, pd.product_id, prod.name, 
-	                 pd.purchase_unit_id, u.name, pd.quantity_purchased, pd.unit_cost, pd.conversion_factor 
+	                 pd.purchase_unit_id, u.name, pd.quantity_purchased, pd.unit_cost, pd.conversion_factor,
+	                 pd.tax_rate, pd.tax_amount 
 	          FROM purchase_details pd 
 	          JOIN products prod ON prod.id = pd.product_id 
 	          LEFT JOIN units_of_measure u ON u.id = pd.purchase_unit_id 
@@ -214,6 +215,7 @@ func (r *SQLPurchaseRepository) GetPurchaseDetails(ctx context.Context, purchase
 			&pd.ID, &pd.PurchaseID, &pd.ProductID, &pd.ProductName,
 			&pd.PurchaseUnitID, &pd.PurchaseUnitName,
 			&pd.QuantityPurchased, &pd.UnitCost, &pd.ConversionFactor,
+			&pd.TaxRate, &pd.TaxAmount,
 		)
 		if err != nil {
 			return nil, err
@@ -233,13 +235,13 @@ func (r *SQLPurchaseRepository) GetPurchaseDetails(ctx context.Context, purchase
 // UpdatePurchase updates the purchase header.
 func (r *SQLPurchaseRepository) UpdatePurchase(ctx context.Context, tx *sql.Tx, p *models.Purchase) error {
 	query := `UPDATE purchases 
-	          SET supplier_id = $1, purchase_date = $2, invoice_number = $3, total_amount = $4, notes = $5 
-	          WHERE id = $6`
+	          SET supplier_id = $1, purchase_date = $2, invoice_number = $3, total_amount = $4, tax_amount = $5, tax_included = $6, notes = $7 
+	          WHERE id = $8`
 	var err error
 	if tx != nil {
-		_, err = tx.ExecContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.Notes, p.ID)
+		_, err = tx.ExecContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.TaxAmount, p.TaxIncluded, p.Notes, p.ID)
 	} else {
-		_, err = r.db.ExecContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.Notes, p.ID)
+		_, err = r.db.ExecContext(ctx, query, p.SupplierID, p.PurchaseDate, p.InvoiceNumber, p.TotalAmount, p.TaxAmount, p.TaxIncluded, p.Notes, p.ID)
 	}
 	return err
 }

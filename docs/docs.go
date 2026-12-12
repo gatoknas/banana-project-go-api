@@ -2088,6 +2088,14 @@ const docTemplate = `{
                     "description": "SupplierName is the company name of the supplier (Spanish: Nombre Proveedor).",
                     "type": "string"
                 },
+                "taxAmount": {
+                    "description": "TaxAmount is the total Colombian IVA tax recorded on the purchase (Spanish: IVA Total).",
+                    "type": "number"
+                },
+                "taxIncluded": {
+                    "description": "TaxIncluded indicates whether line unit costs already include IVA (Spanish: Precios con IVA Incluido).",
+                    "type": "boolean"
+                },
                 "totalAmount": {
                     "description": "TotalAmount is the sum paid for the purchase (Spanish: Total de la Compra).",
                     "type": "number"
@@ -2135,6 +2143,14 @@ const docTemplate = `{
                 },
                 "subtotal": {
                     "description": "Subtotal is the total price for this line item (Spanish: Subtotal).",
+                    "type": "number"
+                },
+                "taxAmount": {
+                    "description": "TaxAmount is the IVA amount attributed to this line item (Spanish: Valor IVA Línea).",
+                    "type": "number"
+                },
+                "taxRate": {
+                    "description": "TaxRate is the optional IVA percentage applied to this line item (e.g. 0, 5, 19) (Spanish: Porcentaje IVA).",
                     "type": "number"
                 },
                 "unitCost": {
@@ -2474,6 +2490,12 @@ const docTemplate = `{
                 "quantityPurchased": {
                     "type": "number"
                 },
+                "taxAmount": {
+                    "type": "number"
+                },
+                "taxRate": {
+                    "type": "number"
+                },
                 "unitCost": {
                     "type": "number"
                 }
@@ -2499,6 +2521,12 @@ const docTemplate = `{
                 },
                 "supplierId": {
                     "type": "integer"
+                },
+                "taxAmount": {
+                    "type": "number"
+                },
+                "taxIncluded": {
+                    "type": "boolean"
                 }
             }
         },

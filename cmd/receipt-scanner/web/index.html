@@ -268,6 +268,18 @@
             </div>
           </div>
 
+          <div class="form-row">
+            <div class="field">
+              <label>IVA Total (COP)</label>
+              <input id="taxAmount" type="number" step="1" min="0" value="0" />
+            </div>
+            <div class="field" style="display:flex; align-items:flex-end;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; text-transform:none; color:var(--text);">
+                <input id="taxIncludedChk" type="checkbox" checked style="width:auto;" /> Precios de líneas ya incluyen IVA
+              </label>
+            </div>
+          </div>
+
           <div class="field" style="margin-bottom:10px;">
             <label>Notas / Observaciones</label>
             <input id="purchaseNotes" type="text" placeholder="Observaciones opcionales" />
@@ -281,12 +293,13 @@
           <table class="items-table">
             <thead>
               <tr>
-                <th style="width:34%;">Producto (BD / Candidato)</th>
-                <th style="width:14%;">Unidad</th>
-                <th style="width:11%;">Cant.</th>
-                <th style="width:15%;">Costo Unit. ($)</th>
-                <th style="width:10%;">Factor</th>
-                <th style="width:12%;">Subtotal</th>
+                <th style="width:30%;">Producto (BD / Candidato)</th>
+                <th style="width:13%;">Unidad</th>
+                <th style="width:10%;">Cant.</th>
+                <th style="width:14%;">Costo Unit. ($)</th>
+                <th style="width:9%;">IVA %</th>
+                <th style="width:9%;">Factor</th>
+                <th style="width:11%;">Subtotal</th>
                 <th style="width:4%;"></th>
               </tr>
             </thead>
@@ -295,8 +308,9 @@
 
           <div class="summary-box">
             <div>
-              <div style="font-size:12px; color:var(--muted);">Total Calculado (de líneas):</div>
+              <div style="font-size:12px; color:var(--muted);">Total Calculado (IVA incluido en PMP):</div>
               <div id="computedTotalLabel" class="summary-total">$ 0</div>
+              <div id="ivaSummaryLine" style="font-size:12px; color:#7dd3fc; margin-top:2px;">IVA registrado: $ 0</div>
               <div id="diffRow" style="display:none; margin-top:6px; font-size:12px; color:#fcd34d;">
                 <label style="cursor:pointer;">
                   <input id="ackMismatchChk" type="checkbox" />
@@ -601,6 +615,8 @@ async function scanQueueItem(item) {
       supplierId: data.match.supplier.matchedId || 0,
       purchaseDate: r.purchaseDate || new Date().toISOString().slice(0, 10),
       invoiceNumber: r.invoiceNumber || '',
+      taxAmount: r.taxAmount || 0,
+      taxIncluded: r.taxIncluded !== undefined ? !!r.taxIncluded : true,
       notes: r.notes || '',
       declaredTotal: r.declaredTotal || 0,
       acknowledgeMathMismatch: false,
@@ -613,6 +629,8 @@ async function scanQueueItem(item) {
         purchaseUnitId: it.matchedUnitId || (state.catalog.unitsOfMeasure[0]?.id || 1),
         quantityPurchased: it.quantity || 0,
         unitCost: it.unitCost || 0,
+        taxRate: it.taxRate || 0,
+        taxAmount: it.taxAmount || 0,
         conversionFactor: it.conversionFactor || 1,
         conversionFromMemory: !!it.conversionFromMemory
       }))
@@ -802,6 +820,8 @@ function renderActiveReview() {
   $('purchaseDate').value = d.purchaseDate || '';
   $('invoiceNumber').value = d.invoiceNumber || '';
   $('declaredTotal').value = d.declaredTotal || 0;
+  $('taxAmount').value = d.taxAmount || 0;
+  $('taxIncludedChk').checked = d.taxIncluded !== false;
   $('purchaseNotes').value = d.notes || '';
   $('ackMismatchChk').checked = !!d.acknowledgeMathMismatch;
 
@@ -838,6 +858,13 @@ function renderItemsTable() {
       <td><input type="number" step="0.01" min="0" class="row-qty ${row.quantityPurchased <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.quantityPurchased}" /></td>
       <td><input type="number" step="1" min="0" class="row-cost ${row.unitCost <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.unitCost}" placeholder="Manual" /></td>
       <td>
+        <select class="row-taxrate" data-idx="${idx}">
+          <option value="0" ${Number(row.taxRate) === 0 ? 'selected' : ''}>0%</option>
+          <option value="5" ${Number(row.taxRate) === 5 ? 'selected' : ''}>5%</option>
+          <option value="19" ${Number(row.taxRate) === 19 ? 'selected' : ''}>19%</option>
+        </select>
+      </td>
+      <td>
         <input type="number" step="0.01" min="0.0001" class="row-conv ${row.conversionFactor <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.conversionFactor}" />
         ${row.conversionFromMemory ? '<div style="font-size:10px;color:#86efac;">memoria</div>' : ''}
       </td>
@@ -870,6 +897,12 @@ function renderItemsTable() {
     e.target.closest('tr').querySelector('.row-sub').textContent = fmtCOP(r.quantityPurchased * r.unitCost);
     recomputeValidation();
   }));
+  tbody.querySelectorAll('.row-taxrate').forEach(el => el.addEventListener('change', e => {
+    const r = item.draft.items[Number(e.target.dataset.idx)];
+    r.taxRate = Number(e.target.value) || 0;
+    r.taxAmount = 0;
+    recomputeValidation();
+  }));
   tbody.querySelectorAll('.row-conv').forEach(el => el.addEventListener('input', e => {
     const r = item.draft.items[Number(e.target.dataset.idx)];
     r.conversionFactor = Number(e.target.value) || 0;
@@ -896,18 +929,36 @@ function recomputeValidation() {
   if (!d.supplierId || d.supplierId <= 0) blockers.push('Selecciona un proveedor o crea el nuevo proveedor candidato.');
   if (!d.items.length) blockers.push('No hay líneas de productos — agrega al menos una manualmente.');
 
-  let computed = 0;
+  let sumLines = 0;
+  let sumLineTaxes = 0;
+  const taxIncluded = d.taxIncluded !== false;
   d.items.forEach((r, i) => {
     if (r.productId <= 0) blockers.push(`Línea #${i + 1}: selecciona o crea un producto.`);
     if (r.quantityPurchased <= 0) blockers.push(`Línea #${i + 1}: ingresa una cantidad mayor a 0.`);
     if (r.unitCost <= 0) blockers.push(`Línea #${i + 1}: ingresa el costo unitario manualmente (> $0).`);
     if (r.conversionFactor <= 0) blockers.push(`Línea #${i + 1}: el factor de conversión debe ser > 0.`);
-    computed += (r.quantityPurchased || 0) * (r.unitCost || 0);
+    const sub = (r.quantityPurchased || 0) * (r.unitCost || 0);
+    sumLines += sub;
+    if (r.taxRate > 0) {
+      const lt = taxIncluded ? (sub - sub / (1 + r.taxRate / 100)) : (sub * (r.taxRate / 100));
+      r.taxAmount = Math.round(lt * 100) / 100;
+      sumLineTaxes += r.taxAmount;
+    } else if (r.taxAmount > 0) {
+      sumLineTaxes += r.taxAmount;
+    }
   });
+
+  const effectiveTax = sumLineTaxes > 0 ? Math.round(sumLineTaxes * 100) / 100 : (Number(d.taxAmount) || 0);
+  if (sumLineTaxes > 0) {
+    d.taxAmount = effectiveTax;
+    $('taxAmount').value = effectiveTax;
+  }
+  const computed = taxIncluded ? sumLines : (sumLines + effectiveTax);
 
   if (computed <= 0) blockers.push('No se permiten compras con total $0 — ingresa los valores manualmente.');
 
   $('computedTotalLabel').textContent = fmtCOP(computed);
+  $('ivaSummaryLine').textContent = `IVA registrado: ${fmtCOP(effectiveTax)} (${taxIncluded ? 'incluido en precios' : 'sumado al subtotal'})`;
   const declared = Number(d.declaredTotal) || 0;
   const diff = Math.abs(computed - declared);
   if (declared > 0 && diff > 2) {
@@ -928,6 +979,8 @@ $('supplierSelect').addEventListener('change', e => { const it = activeItem(); i
 $('purchaseDate').addEventListener('change', e => { const it = activeItem(); if (it?.draft) it.draft.purchaseDate = e.target.value; });
 $('invoiceNumber').addEventListener('input', e => { const it = activeItem(); if (it?.draft) it.draft.invoiceNumber = e.target.value; });
 $('declaredTotal').addEventListener('input', e => { const it = activeItem(); if (it?.draft) { it.draft.declaredTotal = Number(e.target.value) || 0; recomputeValidation(); } });
+$('taxAmount').addEventListener('input', e => { const it = activeItem(); if (it?.draft) { it.draft.taxAmount = Math.max(0, Number(e.target.value) || 0); it.draft.items.forEach(r => { r.taxRate = 0; r.taxAmount = 0; }); recomputeValidation(); } });
+$('taxIncludedChk').addEventListener('change', e => { const it = activeItem(); if (it?.draft) { it.draft.taxIncluded = e.target.checked; recomputeValidation(); } });
 $('purchaseNotes').addEventListener('input', e => { const it = activeItem(); if (it?.draft) it.draft.notes = e.target.value; });
 $('ackMismatchChk').addEventListener('change', e => { const it = activeItem(); if (it?.draft) { it.draft.acknowledgeMathMismatch = e.target.checked; recomputeValidation(); } });
 
@@ -937,7 +990,7 @@ $('addLineBtn').addEventListener('click', () => {
   it.draft.items.push({
     rawDescription: '', cleanDescription: '', productId: 0, productStatus: 'candidate',
     purchaseUnitId: state.catalog.unitsOfMeasure[0]?.id || 1,
-    quantityPurchased: 1, unitCost: 0, conversionFactor: 1, conversionFromMemory: false
+    quantityPurchased: 1, unitCost: 0, taxRate: 0, taxAmount: 0, conversionFactor: 1, conversionFromMemory: false
   });
   renderItemsTable(); recomputeValidation();
 });

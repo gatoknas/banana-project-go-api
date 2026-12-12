@@ -21,6 +21,8 @@ var (
 	ErrInvalidQuantity        = errors.New("every item quantity must be greater than zero")
 	ErrInvalidUnitCost        = errors.New("every item unit cost must be greater than zero")
 	ErrInvalidConversion      = errors.New("every item conversion factor must be greater than zero")
+	ErrInvalidTaxAmount       = errors.New("tax amount cannot be negative")
+	ErrInvalidTaxRate         = errors.New("tax rate must be between 0 and 100")
 	ErrZeroTotalNotAllowed    = errors.New("purchase total must be greater than zero")
 	ErrUnresolvedMathMismatch = errors.New("line totals do not match receipt declared total; fix values or acknowledge discrepancy")
 )
@@ -32,6 +34,8 @@ type ExtractedItem struct {
 	RawUnit        string  `json:"raw_unit"`
 	UnitCost       float64 `json:"unit_cost"`
 	LineTotal      float64 `json:"line_total"`
+	TaxRate        float64 `json:"tax_rate"`
+	TaxAmount      float64 `json:"tax_amount"`
 }
 
 // ExtractedReceipt represents the raw structured JSON returned by Ollama.
@@ -42,6 +46,8 @@ type ExtractedReceipt struct {
 	PurchaseDate  string          `json:"purchase_date"`
 	InvoiceNumber string          `json:"invoice_number"`
 	DeclaredTotal float64         `json:"declared_total"`
+	TaxAmount     float64         `json:"tax_amount"`
+	TaxIncluded   *bool           `json:"tax_included,omitempty"`
 	Items         []ExtractedItem `json:"items"`
 	Notes         string          `json:"notes"`
 }
@@ -70,6 +76,8 @@ type NormalizedItem struct {
 	RawUnit          string  `json:"rawUnit"`
 	UnitCost         float64 `json:"unitCost"`
 	LineTotal        float64 `json:"lineTotal"`
+	TaxRate          float64 `json:"taxRate"`
+	TaxAmount        float64 `json:"taxAmount"`
 	InferredUnitCost bool    `json:"inferredUnitCost"`
 	NeedsManualPrice bool    `json:"needsManualPrice"`
 	MathWarning      string  `json:"mathWarning,omitempty"`
@@ -84,6 +92,8 @@ type NormalizedReceipt struct {
 	InvoiceNumber          string           `json:"invoiceNumber"`
 	Notes                  string           `json:"notes"`
 	DeclaredTotal          float64          `json:"declaredTotal"`
+	TaxAmount              float64          `json:"taxAmount"`
+	TaxIncluded            bool             `json:"taxIncluded"`
 	ComputedTotal          float64          `json:"computedTotal"`
 	EffectiveTotal         float64          `json:"effectiveTotal"`
 	TotalInferredFromLines bool             `json:"totalInferredFromLines"`
@@ -101,17 +111,21 @@ type PurchaseSubmissionItem struct {
 	QuantityPurchased float64 `json:"quantityPurchased"`
 	UnitCost          float64 `json:"unitCost"`
 	ConversionFactor  float64 `json:"conversionFactor"`
+	TaxRate           float64 `json:"taxRate"`
+	TaxAmount         float64 `json:"taxAmount"`
 }
 
 // PurchaseSubmission represents the final user-confirmed purchase payload.
 type PurchaseSubmission struct {
-	SupplierID               int64                    `json:"supplierId"`
-	PurchaseDate             string                   `json:"purchaseDate"`
-	InvoiceNumber            string                   `json:"invoiceNumber"`
-	Notes                    string                   `json:"notes"`
-	DeclaredTotal            float64                  `json:"declaredTotal"`
-	AcknowledgeMathMismatch  bool                     `json:"acknowledgeMathMismatch"`
-	Items                    []PurchaseSubmissionItem `json:"items"`
+	SupplierID              int64                    `json:"supplierId"`
+	PurchaseDate            string                   `json:"purchaseDate"`
+	InvoiceNumber           string                   `json:"invoiceNumber"`
+	TaxAmount               float64                  `json:"taxAmount"`
+	TaxIncluded             *bool                    `json:"taxIncluded"`
+	Notes                   string                   `json:"notes"`
+	DeclaredTotal           float64                  `json:"declaredTotal"`
+	AcknowledgeMathMismatch bool                     `json:"acknowledgeMathMismatch"`
+	Items                   []PurchaseSubmissionItem `json:"items"`
 }
 
 // CatalogSnapshot holds the live reference data fetched from the target Ayurami API.
@@ -141,8 +155,13 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 		InvoiceNumber: cleanInvoiceNumber(raw.InvoiceNumber),
 		Notes:         strings.TrimSpace(raw.Notes),
 		DeclaredTotal: roundCurrency(math.Max(0, raw.DeclaredTotal)),
+		TaxAmount:     roundCurrency(math.Max(0, raw.TaxAmount)),
+		TaxIncluded:   true,
 		Warnings:      make([]string, 0, 4),
 		Items:         make([]NormalizedItem, 0, len(raw.Items)),
+	}
+	if raw.TaxIncluded != nil {
+		out.TaxIncluded = *raw.TaxIncluded
 	}
 
 	for _, it := range raw.Items {
@@ -158,6 +177,9 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 			continue
 		}
 
+		taxRate := math.Max(0, math.Min(100, it.TaxRate))
+		taxAmt := math.Max(0, it.TaxAmount)
+
 		item := NormalizedItem{
 			RawDescription:   desc,
 			CleanDescription: CleanProductDescription(desc),
@@ -165,6 +187,8 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 			RawUnit:          cleanRawUnit(it.RawUnit),
 			UnitCost:         roundCurrency(unitCost),
 			LineTotal:        roundCurrency(lineTotal),
+			TaxRate:          roundCurrency(taxRate),
+			TaxAmount:        roundCurrency(taxAmt),
 		}
 
 		// Tier 1 inference: compute missing unit cost from line total & quantity.
@@ -192,7 +216,7 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 	}
 
 	// Compute line totals and check item-level math + missing prices.
-	var computedTotal float64
+	var sumLines, sumLineTax float64
 	hasLineMismatch := false
 	for i := range out.Items {
 		it := &out.Items[i]
@@ -206,12 +230,28 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 			hasLineMismatch = true
 		}
 		if expected > 0 {
-			computedTotal += expected
+			sumLines += expected
 		} else {
-			computedTotal += it.LineTotal
+			sumLines += it.LineTotal
+		}
+		sumLineTax += it.TaxAmount
+	}
+	if sumLineTax > 0 && out.TaxAmount <= 0 {
+		out.TaxAmount = roundCurrency(sumLineTax)
+	}
+	// Auto-detect taxIncluded when the receipt clearly adds IVA on top of net line subtotals.
+	if out.DeclaredTotal > 0 && out.TaxAmount > 0 && sumLines > 0 {
+		if math.Abs(sumLines-out.DeclaredTotal) <= 2.0 {
+			out.TaxIncluded = true
+		} else if math.Abs((sumLines+out.TaxAmount)-out.DeclaredTotal) <= 2.0 {
+			out.TaxIncluded = false
 		}
 	}
-	out.ComputedTotal = roundCurrency(computedTotal)
+	if out.TaxIncluded {
+		out.ComputedTotal = roundCurrency(sumLines)
+	} else {
+		out.ComputedTotal = roundCurrency(sumLines + out.TaxAmount)
+	}
 
 	// Determine effective total and infer from lines when declared total is absent/zero.
 	if out.DeclaredTotal > 0 {
@@ -257,7 +297,16 @@ func ValidateSubmission(sub PurchaseSubmission) error {
 		return ErrItemsRequired
 	}
 
-	var computedTotal float64
+	if sub.TaxAmount < 0 || math.IsNaN(sub.TaxAmount) || math.IsInf(sub.TaxAmount, 0) {
+		return ErrInvalidTaxAmount
+	}
+
+	taxIncluded := true
+	if sub.TaxIncluded != nil {
+		taxIncluded = *sub.TaxIncluded
+	}
+
+	var sumLines, sumLineTaxes float64
 	for i, it := range sub.Items {
 		if it.ProductID <= 0 {
 			return fmt.Errorf("item #%d: %w", i+1, ErrProductRequired)
@@ -271,7 +320,28 @@ func ValidateSubmission(sub PurchaseSubmission) error {
 		if it.ConversionFactor <= 0 || math.IsNaN(it.ConversionFactor) || math.IsInf(it.ConversionFactor, 0) {
 			return fmt.Errorf("item #%d: %w", i+1, ErrInvalidConversion)
 		}
-		computedTotal += it.QuantityPurchased * it.UnitCost
+		if it.TaxAmount < 0 || math.IsNaN(it.TaxAmount) || math.IsInf(it.TaxAmount, 0) {
+			return fmt.Errorf("item #%d: %w", i+1, ErrInvalidTaxAmount)
+		}
+		if it.TaxRate < 0 || it.TaxRate > 100 || math.IsNaN(it.TaxRate) || math.IsInf(it.TaxRate, 0) {
+			return fmt.Errorf("item #%d: %w", i+1, ErrInvalidTaxRate)
+		}
+		lineSub := it.QuantityPurchased * it.UnitCost
+		sumLines += lineSub
+		if it.TaxAmount > 0 {
+			sumLineTaxes += it.TaxAmount
+		} else if it.TaxRate > 0 && !taxIncluded {
+			sumLineTaxes += lineSub * (it.TaxRate / 100.0)
+		}
+	}
+
+	effectiveTax := sub.TaxAmount
+	if sumLineTaxes > 0 {
+		effectiveTax = sumLineTaxes
+	}
+	computedTotal := sumLines
+	if !taxIncluded {
+		computedTotal += effectiveTax
 	}
 
 	if computedTotal <= 0 {

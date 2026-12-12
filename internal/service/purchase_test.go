@@ -602,3 +602,160 @@ func TestUpdatePurchase(t *testing.T) {
 	}
 }
 
+func TestPurchaseIVAOptionB(t *testing.T) {
+	boolPtr := func(b bool) *bool { return &b }
+	now := time.Now()
+
+	tests := []struct {
+		name           string
+		req            service.PurchaseRequest
+		wantErr        error
+		wantTotal      float64
+		wantHeaderTax  float64
+		wantTaxInc     bool
+		wantLandedCost float64
+	}{
+		{
+			name: "Header-only IVA with taxIncluded=true (Colombian POS like ARARY SAS)",
+			req: service.PurchaseRequest{
+				SupplierID:  10,
+				TaxAmount:   6359,
+				TaxIncluded: boolPtr(true),
+				Items: []service.PurchaseItemRequest{
+					{ProductID: 14, QuantityPurchased: 1, UnitCost: 90130, ConversionFactor: 1},
+				},
+			},
+			wantTotal:      90130,
+			wantHeaderTax:  6359,
+			wantTaxInc:     true,
+			wantLandedCost: 90130,
+		},
+		{
+			name: "Header-only IVA with taxIncluded=false adds IVA to total and landed PMP",
+			req: service.PurchaseRequest{
+				SupplierID:  10,
+				TaxAmount:   19000,
+				TaxIncluded: boolPtr(false),
+				Items: []service.PurchaseItemRequest{
+					{ProductID: 14, QuantityPurchased: 10, UnitCost: 10000, ConversionFactor: 1},
+				},
+			},
+			wantTotal:      119000,
+			wantHeaderTax:  19000,
+			wantTaxInc:     false,
+			wantLandedCost: 11900, // (100000 + 19000) / 10
+		},
+		{
+			name: "Per-line IVA rates (19% + 0%) with taxIncluded=false auto-sums header tax and landed PMP",
+			req: service.PurchaseRequest{
+				SupplierID:  3,
+				TaxIncluded: boolPtr(false),
+				Items: []service.PurchaseItemRequest{
+					{ProductID: 14, QuantityPurchased: 2, UnitCost: 10000, ConversionFactor: 1, TaxRate: 19},
+					{ProductID: 15, QuantityPurchased: 1, UnitCost: 5000, ConversionFactor: 1, TaxRate: 0},
+				},
+			},
+			wantTotal:      28800, // 20000 + 3800 + 5000
+			wantHeaderTax:  3800,
+			wantTaxInc:     false,
+			wantLandedCost: 11900, // product 14: (20000 + 3800) / 2
+		},
+		{
+			name: "Per-line IVA rate (19%) with taxIncluded=true extracts IVA without changing total",
+			req: service.PurchaseRequest{
+				SupplierID:  3,
+				TaxIncluded: boolPtr(true),
+				Items: []service.PurchaseItemRequest{
+					{ProductID: 14, QuantityPurchased: 1, UnitCost: 11900, ConversionFactor: 1, TaxRate: 19},
+				},
+			},
+			wantTotal:      11900,
+			wantHeaderTax:  1900,
+			wantTaxInc:     true,
+			wantLandedCost: 11900,
+		},
+		{
+			name: "Negative header taxAmount returns ErrInvalidTaxAmount",
+			req: service.PurchaseRequest{
+				SupplierID: 1,
+				TaxAmount:  -100,
+				Items:      []service.PurchaseItemRequest{{ProductID: 1, QuantityPurchased: 1, UnitCost: 1000}},
+			},
+			wantErr: service.ErrInvalidTaxAmount,
+		},
+		{
+			name: "Out-of-range item taxRate returns ErrInvalidTaxRate",
+			req: service.PurchaseRequest{
+				SupplierID: 1,
+				Items:      []service.PurchaseItemRequest{{ProductID: 1, QuantityPurchased: 1, UnitCost: 1000, TaxRate: 150}},
+			},
+			wantErr: service.ErrInvalidTaxRate,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mockSQL, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("sqlmock.New: %v", err)
+			}
+			defer db.Close()
+
+			var recordedPurchase *models.Purchase
+			recordedCosts := make(map[int64]float64)
+
+			repo := &MockPurchaseRepository{
+				CreatePurchaseFunc: func(ctx context.Context, tx *sql.Tx, p *models.Purchase) (int64, error) {
+					cp := *p
+					recordedPurchase = &cp
+					return 50, nil
+				},
+				CreatePurchaseDetailFunc: func(ctx context.Context, tx *sql.Tx, pd *models.PurchaseDetail) (int64, error) {
+					return 1, nil
+				},
+				GetProductStockAndCostFunc: func(ctx context.Context, tx *sql.Tx, productID int64) (float64, float64, error) {
+					return 0, 0, nil
+				},
+				UpdateProductAverageCostFunc: func(ctx context.Context, tx *sql.Tx, productID int64, newCost float64) error {
+					recordedCosts[productID] = newCost
+					return nil
+				},
+				AddStockFunc: func(ctx context.Context, tx *sql.Tx, productID int64, qty float64) error {
+					return nil
+				},
+			}
+
+			if tt.wantErr == nil {
+				mockSQL.ExpectBegin()
+				mockSQL.ExpectCommit()
+			}
+
+			svc := service.NewPurchaseService(repo, db)
+			tt.req.PurchaseDate = &now
+			_, err = svc.CreatePurchase(context.Background(), tt.req)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("got err = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if recordedPurchase.TotalAmount != tt.wantTotal {
+				t.Errorf("TotalAmount = %.2f, want %.2f", recordedPurchase.TotalAmount, tt.wantTotal)
+			}
+			if recordedPurchase.TaxAmount != tt.wantHeaderTax {
+				t.Errorf("TaxAmount = %.2f, want %.2f", recordedPurchase.TaxAmount, tt.wantHeaderTax)
+			}
+			if recordedPurchase.TaxIncluded != tt.wantTaxInc {
+				t.Errorf("TaxIncluded = %v, want %v", recordedPurchase.TaxIncluded, tt.wantTaxInc)
+			}
+			if gotCost := recordedCosts[14]; gotCost != tt.wantLandedCost {
+				t.Errorf("landed average_cost for product 14 = %.2f, want %.2f", gotCost, tt.wantLandedCost)
+			}
+		})
+	}
+}
+

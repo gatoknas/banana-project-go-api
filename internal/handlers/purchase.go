@@ -53,7 +53,9 @@ func (h *PurchaseHandler) Create(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, service.ErrItemsRequired) ||
 			errors.Is(err, service.ErrInvalidProductID) ||
 			errors.Is(err, service.ErrInvalidQuantity) ||
-			errors.Is(err, service.ErrInvalidUnitCost) {
+			errors.Is(err, service.ErrInvalidUnitCost) ||
+			errors.Is(err, service.ErrInvalidTaxAmount) ||
+			errors.Is(err, service.ErrInvalidTaxRate) {
 			log.Warn("purchase validation failed", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
@@ -222,7 +224,9 @@ func (h *PurchaseHandler) Update(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, service.ErrItemsRequired) ||
 			errors.Is(err, service.ErrInvalidProductID) ||
 			errors.Is(err, service.ErrInvalidQuantity) ||
-			errors.Is(err, service.ErrInvalidUnitCost) {
+			errors.Is(err, service.ErrInvalidUnitCost) ||
+			errors.Is(err, service.ErrInvalidTaxAmount) ||
+			errors.Is(err, service.ErrInvalidTaxRate) {
 			log.Warn("purchase update validation failed", zap.Error(err))
 			http.Error(w, fmt.Sprintf("Bad request: %v", err), http.StatusBadRequest)
 			return
