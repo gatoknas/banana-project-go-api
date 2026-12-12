@@ -50,6 +50,29 @@ See **[`docs/architecture/README.md`](docs/architecture/README.md)** for full us
 
 ---
 
+## 📸 Local AI Receipt Scanner Companion (`cmd/receipt-scanner`)
+
+A zero-dependency local Go web companion (`http://127.0.0.1:8095`) powered by **Ollama (`qwen3-vl:4b-instruct`)** for rapidly ingesting physical purchase receipts and handwritten wholesale *remisiones* via a high-resolution webcam or photo uploads:
+
+```powershell
+# 1. Ensure local Ollama has the fast non-thinking vision model
+ollama pull qwen3-vl:4b-instruct
+
+# 2. Launch the companion app and open the UI
+go run ./cmd/receipt-scanner -open
+
+# 3. Or install the Windows Desktop shortcut (custom icon + auto-starts Ollama & app window)
+.\cmd\receipt-scanner\install-desktop-shortcut.ps1
+```
+
+Key capabilities:
+- **Camera & Batch Queue**: 1080p/4K webcam capture, pre/post-capture `90°/270°` rotation, high-contrast preprocessing for faint carbon copies, and multi-photo drag-and-drop queue.
+- **Smart Catalog Matching**: Matches live `suppliers` (NIT, company name, contact name, phone), `products` (fuzzy + remembered local aliases), and `units_of_measure` (plus remembered `conversionFactor` per product+unit) against either **Local (`:8082`)** or **Production (`https://api.ayurami.com`)**.
+- **Human-in-the-Loop Safety**: Always asks for confirmation before creating unmatched supplier/product candidates, flags duplicate invoices, and **strictly blocks `$0` COP purchases** until missing prices/quantities are entered manually.
+- **Zero Persisted Secrets**: Target API JWT stays strictly in memory; learned aliases/conversion factors are stored locally outside git under `%APPDATA%\ayurami-receipt-scanner\memory.json`.
+
+---
+
 ## 📊 Google Sheets Bank-Receipt Ingestion
 
 This API can read digital-payment receipt registers (e.g. **Nequi Bre-B**) from a Google Sheets spreadsheet, parse the sale details, and store them in the `email_receipts` table in paginated 50-row chunks.

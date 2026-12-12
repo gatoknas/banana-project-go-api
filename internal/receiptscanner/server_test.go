@@ -1,0 +1,371 @@
+package receiptscanner
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"org.banana.project/api/internal/service"
+)
+
+type mockExtractor struct {
+	version    string
+	healthErr  error
+	extractRes ExtractedReceipt
+	extractErr error
+}
+
+func (m *mockExtractor) Extract(ctx context.Context, imgBytes []byte, opts ExtractOptions) (ExtractedReceipt, ExtractMeta, error) {
+	if m.extractErr != nil {
+		return ExtractedReceipt{}, ExtractMeta{}, m.extractErr
+	}
+	return m.extractRes, ExtractMeta{Model: DefaultModelName, WallSeconds: 3.1, OutputTokens: 150}, nil
+}
+
+func (m *mockExtractor) Health(ctx context.Context) (string, error) {
+	return m.version, m.healthErr
+}
+
+type mockAyuramiClient struct {
+	status           AuthStatus
+	loginErr         error
+	catalog          CatalogSnapshot
+	catalogErr       error
+	createSupID      int64
+	createSupErr     error
+	createProdID     int64
+	createProdErr    error
+	createPurID      int64
+	createPurErr     error
+	lastPurchaseReq  *service.PurchaseRequest
+}
+
+func (m *mockAyuramiClient) Login(ctx context.Context, baseURL, username, password string) (AuthStatus, error) {
+	if m.loginErr != nil {
+		return AuthStatus{}, m.loginErr
+	}
+	m.status = AuthStatus{Authenticated: true, BaseURL: baseURL, Username: username}
+	return m.status, nil
+}
+func (m *mockAyuramiClient) Logout()            { m.status.Authenticated = false; m.status.Username = "" }
+func (m *mockAyuramiClient) Status() AuthStatus { return m.status }
+func (m *mockAyuramiClient) FetchCatalog(ctx context.Context) (CatalogSnapshot, error) {
+	if !m.status.Authenticated {
+		return CatalogSnapshot{}, ErrNotAuthenticated
+	}
+	return m.catalog, m.catalogErr
+}
+func (m *mockAyuramiClient) CreateSupplier(ctx context.Context, req service.SupplierRequest) (int64, error) {
+	return m.createSupID, m.createSupErr
+}
+func (m *mockAyuramiClient) CreateProduct(ctx context.Context, req service.ProductRequest) (int64, error) {
+	return m.createProdID, m.createProdErr
+}
+func (m *mockAyuramiClient) CreatePurchase(ctx context.Context, req service.PurchaseRequest) (int64, error) {
+	m.lastPurchaseReq = &req
+	return m.createPurID, m.createPurErr
+}
+
+func newTestServer(t *testing.T, ext Extractor, api AyuramiClient) *Server {
+	t.Helper()
+	mem, err := NewMemoryStore(filepath.Join(t.TempDir(), "memory.json"))
+	if err != nil {
+		t.Fatalf("NewMemoryStore() error = %v", err)
+	}
+	srv := NewServer(ext, api, mem, nil, nil)
+	srv.nowFunc = func() time.Time { return time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC) }
+	return srv
+}
+
+func TestServerEndpoints(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		authed     bool
+		extErr     error
+		wantStatus int
+		wantSubstr string
+	}{
+		{name: "Index serves embedded HTML", method: http.MethodGet, path: "/", wantStatus: http.StatusOK, wantSubstr: "Ayurami"},
+		{name: "Favicon returns 404 when not set", method: http.MethodGet, path: "/favicon.png", wantStatus: http.StatusNotFound},
+		{name: "Unknown path returns 404", method: http.MethodGet, path: "/nope", wantStatus: http.StatusNotFound},
+		{name: "Health reports Ollama and auth status", method: http.MethodGet, path: "/api/health", wantStatus: http.StatusOK, wantSubstr: `"ollamaOk":true`},
+		{name: "Login succeeds with valid JSON", method: http.MethodPost, path: "/api/auth/login", body: `{"baseUrl":"https://api.ayurami.com","username":"admin","password":"secret"}`, wantStatus: http.StatusOK, wantSubstr: `"authenticated":true`},
+		{name: "Login rejects malformed JSON", method: http.MethodPost, path: "/api/auth/login", body: `{bad`, wantStatus: http.StatusBadRequest},
+		{name: "Logout clears session", method: http.MethodPost, path: "/api/auth/logout", authed: true, wantStatus: http.StatusOK, wantSubstr: `"authenticated":false`},
+		{name: "Catalog requires auth", method: http.MethodGet, path: "/api/catalog", authed: false, wantStatus: http.StatusUnauthorized},
+		{name: "Catalog returns snapshot when authed", method: http.MethodGet, path: "/api/catalog", authed: true, wantStatus: http.StatusOK, wantSubstr: `"suppliers"`},
+		{name: "CreateSupplier validates required phone", method: http.MethodPost, path: "/api/suppliers", authed: true, body: `{"companyName":"Test"}`, wantStatus: http.StatusBadRequest},
+		{name: "CreateSupplier succeeds", method: http.MethodPost, path: "/api/suppliers", authed: true, body: `{"companyName":"Test","phone":"3001234567"}`, wantStatus: http.StatusCreated, wantSubstr: `"id":55`},
+		{name: "CreateProduct validates categoryId", method: http.MethodPost, path: "/api/products", authed: true, body: `{"name":"Mango"}`, wantStatus: http.StatusBadRequest},
+		{name: "CreateProduct succeeds", method: http.MethodPost, path: "/api/products", authed: true, body: `{"name":"Mango","categoryId":2,"unitOfMeasureId":3}`, wantStatus: http.StatusCreated, wantSubstr: `"id":66`},
+		{name: "CreatePurchase blocks zero-total purchase", method: http.MethodPost, path: "/api/purchases", authed: true, body: `{"supplierId":8,"purchaseDate":"2026-09-25","items":[{"productId":15,"quantityPurchased":4,"unitCost":0,"conversionFactor":1}]}`, wantStatus: http.StatusBadRequest, wantSubstr: "unit cost"},
+		{name: "CreatePurchase rejects invalid date", method: http.MethodPost, path: "/api/purchases", authed: true, body: `{"supplierId":8,"purchaseDate":"bad-date","items":[{"productId":15,"quantityPurchased":4,"unitCost":3500,"conversionFactor":1}]}`, wantStatus: http.StatusBadRequest, wantSubstr: "invalid purchaseDate"},
+		{name: "CreatePurchase succeeds and records memory", method: http.MethodPost, path: "/api/purchases", authed: true, body: `{"supplierId":8,"purchaseDate":"2026-09-25","invoiceNumber":"0809","notes":"ok","declaredTotal":14000,"items":[{"rawDescription":"Bananas","productId":15,"purchaseUnitId":3,"quantityPurchased":4,"unitCost":3500,"conversionFactor":1}]}`, wantStatus: http.StatusCreated, wantSubstr: `"id":77`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ext := &mockExtractor{version: "0.40.21", healthErr: tt.extErr}
+			api := &mockAyuramiClient{
+				status:       AuthStatus{Authenticated: tt.authed, BaseURL: "https://api.ayurami.com", Username: "admin"},
+				catalog:      testCatalog(),
+				createSupID:  55,
+				createProdID: 66,
+				createPurID:  77,
+			}
+			srv := newTestServer(t, ext, api)
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			rr := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rr, req)
+
+			if rr.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d (body=%s)", rr.Code, tt.wantStatus, rr.Body.String())
+			}
+			if tt.wantSubstr != "" && !strings.Contains(rr.Body.String(), tt.wantSubstr) {
+				t.Errorf("body = %q, want substring %q", rr.Body.String(), tt.wantSubstr)
+			}
+		})
+	}
+}
+
+func TestServerErrorPathsAndDateParsing(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		api        *mockAyuramiClient
+		ext        *mockExtractor
+		wantStatus int
+	}{
+		{
+			name:       "Health when Ollama is offline returns ollamaOk false",
+			method:     http.MethodGet,
+			path:       "/api/health",
+			api:        &mockAyuramiClient{},
+			ext:        &mockExtractor{healthErr: errors.New("connection refused")},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "Login failure returns 401",
+			method:     http.MethodPost,
+			path:       "/api/auth/login",
+			body:       `{"baseUrl":"https://api.ayurami.com","username":"admin","password":"bad"}`,
+			api:        &mockAyuramiClient{loginErr: errors.New("invalid credentials")},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "Catalog backend error returns 502",
+			method:     http.MethodGet,
+			path:       "/api/catalog",
+			api:        &mockAyuramiClient{status: AuthStatus{Authenticated: true}, catalogErr: errors.New("upstream 500")},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "CreateSupplier bad JSON returns 400",
+			method:     http.MethodPost,
+			path:       "/api/suppliers",
+			body:       `{bad`,
+			api:        &mockAyuramiClient{},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "CreateSupplier missing companyName returns 400",
+			method:     http.MethodPost,
+			path:       "/api/suppliers",
+			body:       `{"companyName":"","phone":"123"}`,
+			api:        &mockAyuramiClient{},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "CreateSupplier unauthorized returns 401",
+			method:     http.MethodPost,
+			path:       "/api/suppliers",
+			body:       `{"companyName":"X","phone":"123"}`,
+			api:        &mockAyuramiClient{createSupErr: ErrNotAuthenticated},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "CreateProduct bad JSON returns 400",
+			method:     http.MethodPost,
+			path:       "/api/products",
+			body:       `{bad`,
+			api:        &mockAyuramiClient{},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "CreateProduct empty name returns 400",
+			method:     http.MethodPost,
+			path:       "/api/products",
+			body:       `{"name":"","categoryId":1,"unitOfMeasureId":1}`,
+			api:        &mockAyuramiClient{},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "CreateProduct unauthorized returns 401",
+			method:     http.MethodPost,
+			path:       "/api/products",
+			body:       `{"name":"X","categoryId":1,"unitOfMeasureId":1}`,
+			api:        &mockAyuramiClient{createProdErr: ErrNotAuthenticated},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "CreatePurchase bad JSON returns 400",
+			method:     http.MethodPost,
+			path:       "/api/purchases",
+			body:       `{bad`,
+			api:        &mockAyuramiClient{},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "CreatePurchase unauthorized returns 401",
+			method:     http.MethodPost,
+			path:       "/api/purchases",
+			body:       `{"supplierId":8,"purchaseDate":"","items":[{"productId":15,"quantityPurchased":1,"unitCost":5000,"conversionFactor":1}]}`,
+			api:        &mockAyuramiClient{createPurErr: ErrNotAuthenticated},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "CreatePurchase RFC3339 date succeeds",
+			method:     http.MethodPost,
+			path:       "/api/purchases",
+			body:       `{"supplierId":8,"purchaseDate":"2026-09-25T12:00:00Z","items":[{"productId":15,"quantityPurchased":1,"unitCost":5000,"conversionFactor":1}]}`,
+			api:        &mockAyuramiClient{createPurID: 88},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "Scan with non-multipart body returns 400",
+			method:     http.MethodPost,
+			path:       "/api/scan",
+			body:       `not-multipart`,
+			api:        &mockAyuramiClient{},
+			ext:        &mockExtractor{},
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newTestServer(t, tt.ext, tt.api)
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			rr := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rr, req)
+			if rr.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d (body=%s)", rr.Code, tt.wantStatus, rr.Body.String())
+			}
+		})
+	}
+
+	t.Run("Favicon serves PNG bytes when configured", func(t *testing.T) {
+		srv := newTestServer(t, &mockExtractor{}, &mockAyuramiClient{})
+		srv.SetFavicon([]byte{0x89, 0x50, 0x4E, 0x47})
+		req := httptest.NewRequest(http.MethodGet, "/favicon.png", nil)
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("got status=%d content-type=%q, want 200 image/png", rr.Code, rr.Header().Get("Content-Type"))
+		}
+	})
+}
+
+func TestServerScanEndpoint(t *testing.T) {
+	tests := []struct {
+		name       string
+		withFile   bool
+		authed     bool
+		extractErr error
+		wantStatus int
+		wantSubstr string
+	}{
+		{
+			name:       "Missing image returns 400",
+			withFile:   false,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "Extractor error returns 502",
+			withFile:   true,
+			extractErr: errors.New("ollama offline"),
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "Successful scan with authenticated catalog matches supplier",
+			withFile:   true,
+			authed:     true,
+			wantStatus: http.StatusOK,
+			wantSubstr: `"matchedId":8`,
+		},
+		{
+			name:       "Successful scan without login returns catalog warning",
+			withFile:   true,
+			authed:     false,
+			wantStatus: http.StatusOK,
+			wantSubstr: `"catalogWarning":"Not logged into Ayurami API`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ext := &mockExtractor{
+				version:    "0.40.21",
+				extractErr: tt.extractErr,
+				extractRes: ExtractedReceipt{
+					SupplierName:  "VERGREEN S.A.S.",
+					SupplierTaxID: "901246091-5",
+					PurchaseDate:  "2026-09-25",
+					InvoiceNumber: "0809",
+					DeclaredTotal: 14000,
+					Items:         []ExtractedItem{{RawDescription: "Bananas", Quantity: 4, RawUnit: "kg", UnitCost: 3500, LineTotal: 14000}},
+				},
+			}
+			api := &mockAyuramiClient{
+				status:  AuthStatus{Authenticated: tt.authed, BaseURL: "https://api.ayurami.com", Username: "admin"},
+				catalog: testCatalog(),
+			}
+			srv := newTestServer(t, ext, api)
+
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			_ = mw.WriteField("rotate", "270")
+			_ = mw.WriteField("highContrast", "true")
+			if tt.withFile {
+				fw, _ := mw.CreateFormFile("image", "receipt.png")
+				_, _ = fw.Write(makeTestPNG(t, 16, 16))
+			}
+			_ = mw.Close()
+
+			req := httptest.NewRequest(http.MethodPost, "/api/scan", &body)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			rr := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rr, req)
+
+			if rr.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d (body=%s)", rr.Code, tt.wantStatus, rr.Body.String())
+			}
+			if tt.wantSubstr != "" && !strings.Contains(rr.Body.String(), tt.wantSubstr) {
+				t.Errorf("body = %q, want substring %q", rr.Body.String(), tt.wantSubstr)
+			}
+		})
+	}
+}

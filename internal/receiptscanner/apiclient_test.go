@@ -1,0 +1,193 @@
+package receiptscanner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"org.banana.project/api/internal/models"
+	"org.banana.project/api/internal/service"
+)
+
+func TestHTTPAyuramiClient(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
+		var creds map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&creds)
+		if creds["username"] == "admin" && creds["password"] == "valid" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"token": "jwt-test-token"})
+			return
+		}
+		http.Error(w, "Invalid credentials", http.StatusUnauthorized)
+	})
+	mux.HandleFunc("GET /api/v1/suppliers", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer jwt-test-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]models.Supplier{{ID: 1, CompanyName: "Victor Plaza Naranja"}})
+	})
+	mux.HandleFunc("GET /api/v1/products", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]models.Product{{ID: 14, Name: "Naranja"}})
+	})
+	mux.HandleFunc("GET /api/v1/units-of-measure", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]models.UnitOfMeasure{{ID: 3, Name: "Kilo", Abbreviation: "kg"}})
+	})
+	mux.HandleFunc("GET /api/v1/categories", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]models.Category{{ID: 2, Name: "Frutas"}})
+	})
+	mux.HandleFunc("GET /api/v1/purchases", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]models.Purchase{})
+	})
+	mux.HandleFunc("POST /api/v1/suppliers", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 99})
+	})
+	mux.HandleFunc("POST /api/v1/products", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 88})
+	})
+	mux.HandleFunc("POST /api/v1/purchases", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 77})
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	tests := []struct {
+		name     string
+		username string
+		password string
+		wantErr  bool
+	}{
+		{name: "Empty credentials fail", username: "", password: "", wantErr: true},
+		{name: "Invalid password returns 401", username: "admin", password: "wrong", wantErr: true},
+		{name: "Valid login enables catalog and CRUD creates", username: "admin", password: "valid", wantErr: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := NewHTTPAyuramiClient(srv.URL, srv.Client(), nil)
+
+			// Before login, protected calls must fail with ErrNotAuthenticated.
+			if _, err := client.FetchCatalog(context.Background()); !errors.Is(err, ErrNotAuthenticated) {
+				t.Fatalf("FetchCatalog() before login error = %v, want ErrNotAuthenticated", err)
+			}
+
+			status, err := client.Login(context.Background(), "", tt.username, tt.password)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Login() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if !status.Authenticated || status.Username != "admin" {
+				t.Errorf("unexpected AuthStatus: %+v", status)
+			}
+
+			snap, err := client.FetchCatalog(context.Background())
+			if err != nil {
+				t.Fatalf("FetchCatalog() error = %v", err)
+			}
+			if len(snap.Suppliers) != 1 || len(snap.Products) != 1 || len(snap.UnitsOfMeasure) != 1 || len(snap.Categories) != 1 {
+				t.Errorf("unexpected catalog snapshot counts: %+v", snap)
+			}
+
+			phone := "3001234567"
+			supID, err := client.CreateSupplier(context.Background(), service.SupplierRequest{CompanyName: "Nuevo", Phone: &phone})
+			if err != nil || supID != 99 {
+				t.Errorf("CreateSupplier() = (%d, %v), want (99, nil)", supID, err)
+			}
+
+			prodID, err := client.CreateProduct(context.Background(), service.ProductRequest{Name: "Limon", CategoryID: 2, UnitOfMeasureID: 3})
+			if err != nil || prodID != 88 {
+				t.Errorf("CreateProduct() = (%d, %v), want (88, nil)", prodID, err)
+			}
+
+			purID, err := client.CreatePurchase(context.Background(), service.PurchaseRequest{SupplierID: 1})
+			if err != nil || purID != 77 {
+				t.Errorf("CreatePurchase() = (%d, %v), want (77, nil)", purID, err)
+			}
+
+			client.Logout()
+			if client.Status().Authenticated {
+				t.Errorf("expected Authenticated=false after Logout()")
+			}
+		})
+	}
+}
+
+func TestHTTPAyuramiClientErrorPaths(t *testing.T) {
+	defaultClient := NewHTTPAyuramiClient("", nil, nil)
+	if defaultClient.Status().BaseURL != "https://api.ayurami.com" {
+		t.Errorf("default BaseURL = %q, want https://api.ayurami.com", defaultClient.Status().BaseURL)
+	}
+
+	tests := []struct {
+		name      string
+		failRoute string
+		wantErr   bool
+	}{
+		{name: "Suppliers endpoint HTTP 500", failRoute: "/api/v1/suppliers", wantErr: true},
+		{name: "Products endpoint HTTP 500", failRoute: "/api/v1/products", wantErr: true},
+		{name: "Units endpoint HTTP 500", failRoute: "/api/v1/units-of-measure", wantErr: true},
+		{name: "Categories endpoint HTTP 500", failRoute: "/api/v1/categories", wantErr: true},
+		{name: "Purchases endpoint HTTP 500", failRoute: "/api/v1/purchases", wantErr: true},
+		{name: "CreateSupplier HTTP 500", failRoute: "POST /api/v1/suppliers", wantErr: true},
+		{name: "CreateSupplier invalid JSON response", failRoute: "BADJSON /api/v1/suppliers", wantErr: true},
+		{name: "Login missing token returns error", failRoute: "EMPTYTOKEN", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/login" {
+					if tt.failRoute == "EMPTYTOKEN" {
+						_ = json.NewEncoder(w).Encode(map[string]string{"token": ""})
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]string{"token": "tok"})
+					return
+				}
+				if r.Method == http.MethodPost && tt.failRoute == "POST "+r.URL.Path {
+					http.Error(w, "boom", http.StatusInternalServerError)
+					return
+				}
+				if r.Method == http.MethodPost && tt.failRoute == "BADJSON "+r.URL.Path {
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte("{bad"))
+					return
+				}
+				if r.URL.Path == tt.failRoute {
+					http.Error(w, "db down", http.StatusInternalServerError)
+					return
+				}
+				_, _ = w.Write([]byte("null"))
+			}))
+			defer srv.Close()
+
+			c := NewHTTPAyuramiClient(srv.URL, srv.Client(), nil)
+			if _, err := c.Login(context.Background(), srv.URL, "admin", "pw"); err != nil {
+				if tt.failRoute == "EMPTYTOKEN" {
+					return
+				}
+				t.Fatalf("unexpected login error: %v", err)
+			}
+
+			var err error
+			if tt.failRoute == "POST /api/v1/suppliers" || tt.failRoute == "BADJSON /api/v1/suppliers" {
+				phone := "300"
+				_, err = c.CreateSupplier(context.Background(), service.SupplierRequest{CompanyName: "X", Phone: &phone})
+			} else {
+				_, err = c.FetchCatalog(context.Background())
+			}
+			if (err != nil) != tt.wantErr {
+				t.Errorf("got err = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
