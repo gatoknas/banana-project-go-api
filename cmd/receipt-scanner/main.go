@@ -1,0 +1,124 @@
+// Command receipt-scanner starts the local AI-powered receipt ingestion companion app.
+//
+// Usage:
+//
+//	go run ./cmd/receipt-scanner
+//	go run ./cmd/receipt-scanner -addr 127.0.0.1:8095 -model qwen3-vl:4b-instruct -target https://api.ayurami.com
+package main
+
+import (
+	"context"
+	_ "embed"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"syscall"
+	"time"
+
+	"go.uber.org/zap"
+	"org.banana.project/api/internal/receiptscanner"
+)
+
+//go:embed web/index.html
+var embeddedUIHTML []byte
+
+type config struct {
+	addr       string
+	ollamaURL  string
+	model      string
+	targetAPI  string
+	memoryPath string
+	openApp    bool
+}
+
+func parseConfig(args []string) (config, error) {
+	fs := flag.NewFlagSet("receipt-scanner", flag.ContinueOnError)
+	var cfg config
+	fs.StringVar(&cfg.addr, "addr", "127.0.0.1:8095", "Local listen address (loopback recommended)")
+	fs.StringVar(&cfg.ollamaURL, "ollama", receiptscanner.DefaultOllamaURL, "Local Ollama server URL")
+	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name")
+	fs.StringVar(&cfg.targetAPI, "target", "https://api.ayurami.com", "Default target Ayurami API base URL")
+	fs.StringVar(&cfg.memoryPath, "memory", "", "Optional custom path for local alias/conversion memory JSON")
+	fs.BoolVar(&cfg.openApp, "open", false, "Open the companion UI in your default browser on startup")
+	if err := fs.Parse(args); err != nil {
+		return config{}, err
+	}
+	return cfg, nil
+}
+
+func main() {
+	cfg, err := parseConfig(os.Args[1:])
+	if err != nil {
+		os.Exit(2)
+	}
+
+	logger, err := zap.NewDevelopment()
+	if err != nil {
+		log.Fatalf("failed to initialize zap logger: %v", err)
+	}
+	defer func() { _ = logger.Sync() }()
+
+	memStore, err := receiptscanner.NewMemoryStore(cfg.memoryPath)
+	if err != nil {
+		logger.Fatal("failed to initialize local scanner memory", zap.Error(err))
+	}
+
+	extractor := receiptscanner.NewOllamaExtractor(cfg.ollamaURL, cfg.model, nil, logger)
+	apiClient := receiptscanner.NewHTTPAyuramiClient(cfg.targetAPI, nil, logger)
+	srv := receiptscanner.NewServer(extractor, apiClient, memStore, embeddedUIHTML, logger)
+
+	httpServer := &http.Server{
+		Addr:              cfg.addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	url := "http://" + cfg.addr
+	logger.Info("Ayurami Receipt Scanner Companion listening",
+		zap.String("url", url),
+		zap.String("ollama", cfg.ollamaURL),
+		zap.String("model", cfg.model),
+		zap.String("default_target_api", cfg.targetAPI),
+		zap.String("memory_file", memStore.Path()),
+	)
+	fmt.Printf("\n  Ayurami Local AI Receipt Scanner -> %s\n\n", url)
+
+	if cfg.openApp {
+		openBrowser(url)
+	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+
+	go func() {
+		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Fatal("companion server failed", zap.Error(err))
+		}
+	}()
+
+	<-stop
+	logger.Info("shutting down receipt scanner companion...")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := httpServer.Shutdown(ctx); err != nil {
+		logger.Error("graceful shutdown error", zap.Error(err))
+	}
+}
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}

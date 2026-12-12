@@ -1,0 +1,570 @@
+package receiptscanner
+
+import (
+	"math"
+	"sort"
+	"strings"
+
+	"org.banana.project/api/internal/models"
+)
+
+// MatchStatus communicates confidence level to the review UI.
+const (
+	MatchStatusMatched   = "matched"
+	MatchStatusSuggested = "suggested"
+	MatchStatusCandidate = "candidate"
+)
+
+// SupplierMatch describes a candidate match against the live suppliers catalog.
+type SupplierMatch struct {
+	SupplierID  int64   `json:"supplierId"`
+	CompanyName string  `json:"companyName"`
+	TaxID       string  `json:"taxId,omitempty"`
+	Confidence  float64 `json:"confidence"`
+	Reason      string  `json:"reason"`
+}
+
+// SupplierMatchResult holds the top match, status, and ranked alternatives.
+type SupplierMatchResult struct {
+	Status       string          `json:"status"`
+	MatchedID    int64           `json:"matchedId"`
+	Confidence   float64         `json:"confidence"`
+	Reason       string          `json:"reason"`
+	Alternatives []SupplierMatch `json:"alternatives"`
+}
+
+// ProductMatch describes a candidate match against the live products catalog.
+type ProductMatch struct {
+	ProductID  int64   `json:"productId"`
+	Name       string  `json:"name"`
+	Confidence float64 `json:"confidence"`
+	Reason     string  `json:"reason"`
+}
+
+// MatchedItem combines a NormalizedItem with its resolved product/unit matches and conversion factor.
+type MatchedItem struct {
+	NormalizedItem
+	ProductStatus      string         `json:"productStatus"`
+	MatchedProductID   int64          `json:"matchedProductId"`
+	ProductConfidence  float64        `json:"productConfidence"`
+	ProductMatchReason string         `json:"productMatchReason"`
+	Alternatives       []ProductMatch `json:"alternatives"`
+	MatchedUnitID      int64          `json:"matchedUnitId"`
+	MatchedUnitName    string         `json:"matchedUnitName,omitempty"`
+	ConversionFactor   float64        `json:"conversionFactor"`
+	ConversionFromMem  bool           `json:"conversionFromMemory"`
+}
+
+// DuplicateAlert flags an existing purchase in the target DB that appears to match this receipt.
+type DuplicateAlert struct {
+	PurchaseID    int64   `json:"purchaseId"`
+	InvoiceNumber string  `json:"invoiceNumber"`
+	PurchaseDate  string  `json:"purchaseDate"`
+	TotalAmount   float64 `json:"totalAmount"`
+	Reason        string  `json:"reason"`
+}
+
+// MatchResult is the complete review payload returned to the companion UI.
+type MatchResult struct {
+	Receipt    NormalizedReceipt   `json:"receipt"`
+	Supplier   SupplierMatchResult `json:"supplier"`
+	Items      []MatchedItem       `json:"items"`
+	Duplicates []DuplicateAlert    `json:"duplicates"`
+}
+
+var unitSynonymToAbbrev = map[string]string{
+	"und": "und", "un": "und", "u": "und", "unidad": "und", "unidades": "und", "ud": "und",
+	"cj": "cj", "caja": "cj", "cajas": "cj",
+	"kg": "kg", "kilo": "kg", "kilos": "kg", "kilogramo": "kg", "kilogramos": "kg",
+	"jr": "jr", "jarra": "jr", "jarras": "jr",
+	"vs": "vs", "vaso": "vs", "vasos": "vs",
+	"lb": "lb", "libra": "lb", "libras": "lb",
+	"bl": "bl", "bulto": "bl", "bultos": "bl",
+	"paq": "paq", "pq": "paq", "paquete": "paq", "paquetes": "paq", "bolsa": "paq", "bolsas": "paq", "bolsay": "paq",
+	"g": "g", "gr": "g", "gramo": "g", "gramos": "g",
+	"ml": "ml", "mililitro": "ml", "mililitros": "ml",
+	"lt": "lt", "l": "lt", "litro": "lt", "litros": "lt",
+}
+
+// MatchReceipt matches a normalized receipt against the live catalog snapshot and local memory.
+func MatchReceipt(norm NormalizedReceipt, catalog CatalogSnapshot, mem MemoryData) MatchResult {
+	// Build combined item text hint to help disambiguate suppliers sharing a NIT (e.g. ARARY SAS).
+	itemHintParts := make([]string, 0, len(norm.Items))
+	for _, it := range norm.Items {
+		if it.CleanDescription != "" {
+			itemHintParts = append(itemHintParts, it.CleanDescription)
+		}
+	}
+	itemHint := NormalizeText(strings.Join(itemHintParts, " "))
+
+	supMatch := matchSupplier(norm, itemHint, catalog.Suppliers)
+	matchedItems := make([]MatchedItem, 0, len(norm.Items))
+	for _, it := range norm.Items {
+		mi := matchItem(it, catalog.Products, catalog.UnitsOfMeasure, mem)
+		matchedItems = append(matchedItems, mi)
+	}
+
+	dups := detectDuplicates(supMatch.MatchedID, norm, catalog.Purchases)
+
+	return MatchResult{
+		Receipt:    norm,
+		Supplier:   supMatch,
+		Items:      matchedItems,
+		Duplicates: dups,
+	}
+}
+
+func matchSupplier(norm NormalizedReceipt, itemHint string, suppliers []models.Supplier) SupplierMatchResult {
+	res := SupplierMatchResult{
+		Status:       MatchStatusCandidate,
+		Alternatives: make([]SupplierMatch, 0, 5),
+	}
+	if len(suppliers) == 0 {
+		res.Reason = "No suppliers available in catalog"
+		return res
+	}
+
+	recTaxDigits := NormalizeDigits(norm.SupplierTaxID)
+	recPhoneDigits := NormalizeDigits(norm.SupplierPhone)
+	recName := NormalizeText(norm.SupplierName)
+
+	scored := make([]SupplierMatch, 0, len(suppliers))
+	for _, s := range suppliers {
+		var bestScore float64
+		var reason string
+
+		// 1. NIT / TaxID matching (including 9-digit Colombian NIT base without check digit).
+		if recTaxDigits != "" && s.TaxID != nil {
+			supTaxDigits := NormalizeDigits(*s.TaxID)
+			if supTaxDigits != "" && (recTaxDigits == supTaxDigits || nitBaseMatch(recTaxDigits, supTaxDigits)) {
+				bestScore = 0.86
+				reason = "NIT match"
+				// Boost by company name & supplier description overlap to disambiguate shared NITs.
+				nameSim := fuzzyScore(recName, NormalizeText(s.CompanyName))
+				descSim := tokenOverlap(itemHint+" "+recName, NormalizeText(deref(s.Description)))
+				bestScore = math.Min(0.99, bestScore+0.08*nameSim+0.05*descSim)
+				if nameSim > 0.5 || descSim > 0.2 {
+					reason = "NIT + name/catalog match"
+				}
+			}
+		}
+
+		// 2. Phone matching (Colombian 7-10 digit phone numbers).
+		if recPhoneDigits != "" && s.Phone != nil {
+			if phoneOverlap(recPhoneDigits, *s.Phone) {
+				score := 0.85
+				if recName != "" {
+					score = math.Min(0.96, score+0.10*fuzzyScore(recName, NormalizeText(s.CompanyName)))
+				}
+				if score > bestScore {
+					bestScore = score
+					reason = "Phone match"
+				}
+			}
+		}
+
+		// 3. Company name fuzzy match.
+		if recName != "" {
+			if sim := fuzzyScore(recName, NormalizeText(s.CompanyName)); sim > bestScore {
+				bestScore = sim
+				reason = "Company name similarity"
+			}
+			// 4. Contact name match (e.g. "YUDYS ARROYO" -> "la coste").
+			if s.ContactName != nil {
+				if sim := fuzzyScore(recName, NormalizeText(*s.ContactName)); sim > bestScore {
+					bestScore = sim
+					reason = "Contact name match"
+				}
+			}
+		}
+
+		if bestScore >= 0.35 {
+			scored = append(scored, SupplierMatch{
+				SupplierID:  s.ID,
+				CompanyName: s.CompanyName,
+				TaxID:       deref(s.TaxID),
+				Confidence:  roundCurrency(bestScore),
+				Reason:      reason,
+			})
+		}
+	}
+
+	sort.Slice(scored, func(i, j int) bool {
+		if scored[i].Confidence == scored[j].Confidence {
+			return scored[i].SupplierID < scored[j].SupplierID
+		}
+		return scored[i].Confidence > scored[j].Confidence
+	})
+
+	if len(scored) > 5 {
+		scored = scored[:5]
+	}
+	res.Alternatives = scored
+
+	if len(scored) == 0 {
+		res.Reason = "No matching supplier found — candidate to create"
+		return res
+	}
+
+	top := scored[0]
+	res.MatchedID = top.SupplierID
+	res.Confidence = top.Confidence
+	res.Reason = top.Reason
+	switch {
+	case top.Confidence >= 0.80:
+		res.Status = MatchStatusMatched
+	case top.Confidence >= 0.55:
+		res.Status = MatchStatusSuggested
+	default:
+		res.Status = MatchStatusCandidate
+		res.MatchedID = 0
+	}
+	return res
+}
+
+func matchItem(it NormalizedItem, products []models.Product, units []models.UnitOfMeasure, mem MemoryData) MatchedItem {
+	out := MatchedItem{
+		NormalizedItem:   it,
+		ProductStatus:    MatchStatusCandidate,
+		Alternatives:     make([]ProductMatch, 0, 5),
+		ConversionFactor: 1.0,
+	}
+
+	normDesc := NormalizeText(it.CleanDescription)
+
+	// 1. Check local alias memory first (exact remembered mapping).
+	if normDesc != "" && mem.ProductAliases != nil {
+		if pid, ok := mem.ProductAliases[normDesc]; ok {
+			for _, p := range products {
+				if p.ID == pid {
+					out.ProductStatus = MatchStatusMatched
+					out.MatchedProductID = p.ID
+					out.ProductConfidence = 1.0
+					out.ProductMatchReason = "Remembered local alias"
+					out.Alternatives = append(out.Alternatives, ProductMatch{
+						ProductID:  p.ID,
+						Name:       p.Name,
+						Confidence: 1.0,
+						Reason:     "Remembered local alias",
+					})
+					break
+				}
+			}
+		}
+	}
+
+	// 2. Fuzzy match against live products if not resolved by alias.
+	if out.MatchedProductID == 0 && normDesc != "" {
+		scored := make([]ProductMatch, 0, len(products))
+		for _, p := range products {
+			nameSim := fuzzyScore(normDesc, NormalizeText(p.Name))
+			descSim := 0.0
+			if p.Description != nil {
+				descSim = fuzzyScore(normDesc, NormalizeText(*p.Description)) * 0.92
+			}
+			best := math.Max(nameSim, descSim)
+			reason := "Product name similarity"
+			if descSim > nameSim {
+				reason = "Product description similarity"
+			}
+			if best >= 0.35 {
+				scored = append(scored, ProductMatch{
+					ProductID:  p.ID,
+					Name:       p.Name,
+					Confidence: roundCurrency(best),
+					Reason:     reason,
+				})
+			}
+		}
+		sort.Slice(scored, func(i, j int) bool {
+			if scored[i].Confidence == scored[j].Confidence {
+				return scored[i].ProductID < scored[j].ProductID
+			}
+			return scored[i].Confidence > scored[j].Confidence
+		})
+		if len(scored) > 5 {
+			scored = scored[:5]
+		}
+		out.Alternatives = scored
+		if len(scored) > 0 {
+			top := scored[0]
+			out.ProductConfidence = top.Confidence
+			out.ProductMatchReason = top.Reason
+			switch {
+			case top.Confidence >= 0.78:
+				out.ProductStatus = MatchStatusMatched
+				out.MatchedProductID = top.ProductID
+			case top.Confidence >= 0.48:
+				out.ProductStatus = MatchStatusSuggested
+				out.MatchedProductID = top.ProductID
+			default:
+				out.ProductStatus = MatchStatusCandidate
+			}
+		} else {
+			out.ProductMatchReason = "No matching product found — candidate to create"
+		}
+	}
+
+	// 3. Match purchase unit of measure.
+	unitID, unitName := matchUnitOfMeasure(it.RawUnit, it.CleanDescription, out.MatchedProductID, products, units)
+	out.MatchedUnitID = unitID
+	out.MatchedUnitName = unitName
+
+	// 4. Recall conversion factor from local memory for (productId, unitId).
+	if out.MatchedProductID > 0 && out.MatchedUnitID > 0 && mem.ConversionFactors != nil {
+		if factor, ok := mem.ConversionFactors[ConversionKey(out.MatchedProductID, out.MatchedUnitID)]; ok && factor > 0 {
+			out.ConversionFactor = factor
+			out.ConversionFromMem = true
+		}
+	}
+
+	return out
+}
+
+func matchUnitOfMeasure(rawUnit, cleanDesc string, matchedProductID int64, products []models.Product, units []models.UnitOfMeasure) (int64, string) {
+	// Try rawUnit first, then inspect tokens inside description (e.g. "bolsa Bananas" -> paq).
+	targetAbbrev := ""
+	if normU := NormalizeText(rawUnit); normU != "" {
+		if mapped, ok := unitSynonymToAbbrev[normU]; ok {
+			targetAbbrev = mapped
+		}
+	}
+	if targetAbbrev == "" && cleanDesc != "" {
+		for _, tok := range strings.Fields(NormalizeText(cleanDesc)) {
+			if mapped, ok := unitSynonymToAbbrev[tok]; ok && mapped != "und" {
+				targetAbbrev = mapped
+				break
+			}
+		}
+	}
+
+	if targetAbbrev != "" {
+		for _, u := range units {
+			if strings.EqualFold(u.Abbreviation, targetAbbrev) || strings.EqualFold(NormalizeText(u.Name), targetAbbrev) {
+				return u.ID, u.Name
+			}
+		}
+	}
+
+	// Fall back to the matched product's default unit of measure.
+	if matchedProductID > 0 {
+		for _, p := range products {
+			if p.ID == matchedProductID {
+				for _, u := range units {
+					if u.ID == p.UnitOfMeasureID {
+						return u.ID, u.Name
+					}
+				}
+				return p.UnitOfMeasureID, ""
+			}
+		}
+	}
+
+	// Default to first available unit (typically "Unidad").
+	if len(units) > 0 {
+		return units[0].ID, units[0].Name
+	}
+	return 0, ""
+}
+
+func detectDuplicates(supplierID int64, norm NormalizedReceipt, purchases []models.Purchase) []DuplicateAlert {
+	alerts := make([]DuplicateAlert, 0, 2)
+	if supplierID <= 0 || len(purchases) == 0 {
+		return alerts
+	}
+	invNorm := NormalizeText(norm.InvoiceNumber)
+
+	for _, p := range purchases {
+		if p.SupplierID != supplierID {
+			continue
+		}
+		pInv := ""
+		if p.InvoiceNumber != nil {
+			pInv = strings.TrimSpace(*p.InvoiceNumber)
+		}
+		pDate := p.PurchaseDate.Format("2006-01-02")
+
+		if invNorm != "" && pInv != "" && NormalizeText(pInv) == invNorm {
+			alerts = append(alerts, DuplicateAlert{
+				PurchaseID:    p.ID,
+				InvoiceNumber: pInv,
+				PurchaseDate:  pDate,
+				TotalAmount:   p.TotalAmount,
+				Reason:        "Same supplier and invoice number already exists",
+			})
+			continue
+		}
+		if norm.PurchaseDate != "" && pDate == norm.PurchaseDate && norm.EffectiveTotal > 0 && math.Abs(p.TotalAmount-norm.EffectiveTotal) <= 1.0 {
+			alerts = append(alerts, DuplicateAlert{
+				PurchaseID:    p.ID,
+				InvoiceNumber: pInv,
+				PurchaseDate:  pDate,
+				TotalAmount:   p.TotalAmount,
+				Reason:        "Same supplier, date, and total amount already exists",
+			})
+		}
+	}
+	return alerts
+}
+
+func nitBaseMatch(a, b string) bool {
+	if len(a) < 8 || len(b) < 8 {
+		return false
+	}
+	// Colombian NITs are 9 digits + optional 1 check digit.
+	if len(a) == len(b)+1 && strings.HasPrefix(a, b) {
+		return true
+	}
+	if len(b) == len(a)+1 && strings.HasPrefix(b, a) {
+		return true
+	}
+	return false
+}
+
+func phoneOverlap(recDigits, supPhone string) bool {
+	if len(recDigits) < 7 {
+		return false
+	}
+	// Suppliers may store comma/dash-separated phone lists (e.g. "5609050 - 3618675").
+	parts := strings.FieldsFunc(supPhone, func(r rune) bool {
+		return r == ',' || r == '-' || r == '/' || r == ';'
+	})
+	for _, p := range parts {
+		d := NormalizeDigits(p)
+		if len(d) < 7 {
+			continue
+		}
+		if strings.Contains(recDigits, d) || strings.Contains(d, recDigits) {
+			return true
+		}
+	}
+	// Fallback: compare full digits if no delimiter matched.
+	full := NormalizeDigits(supPhone)
+	return len(full) >= 7 && (strings.Contains(recDigits, full) || strings.Contains(full, recDigits))
+}
+
+// fuzzyScore blends normalized substring containment, token overlap, and Levenshtein similarity into [0, 1].
+func fuzzyScore(a, b string) float64 {
+	if a == "" || b == "" {
+		return 0
+	}
+	if a == b {
+		return 1.0
+	}
+
+	var score float64
+	if strings.Contains(a, b) || strings.Contains(b, a) {
+		shorter := float64(minInt(len(a), len(b)))
+		longer := float64(maxInt(len(a), len(b)))
+		if shorter >= 4 {
+			score = math.Max(score, 0.72+0.25*(shorter/longer))
+		}
+	}
+
+	tokScore := tokenOverlap(a, b)
+	score = math.Max(score, tokScore)
+
+	lev := levenshteinSimilarity(a, b)
+	score = math.Max(score, lev)
+	return math.Min(1.0, score)
+}
+
+func tokenOverlap(a, b string) float64 {
+	ta := strings.Fields(a)
+	tb := strings.Fields(b)
+	if len(ta) == 0 || len(tb) == 0 {
+		return 0
+	}
+	setA := make(map[string]struct{}, len(ta))
+	for _, t := range ta {
+		if len(t) >= 2 {
+			setA[t] = struct{}{}
+		}
+	}
+	setB := make(map[string]struct{}, len(tb))
+	for _, t := range tb {
+		if len(t) >= 2 {
+			setB[t] = struct{}{}
+		}
+	}
+	if len(setA) == 0 || len(setB) == 0 {
+		return 0
+	}
+
+	var matched float64
+	for wb := range setB {
+		if _, ok := setA[wb]; ok {
+			matched += 1.0
+			continue
+		}
+		// Partial fuzzy token match (e.g. "bananas" vs "banano", "naranjas" vs "naranja").
+		bestTok := 0.0
+		for wa := range setA {
+			if sim := levenshteinSimilarity(wa, wb); sim >= 0.68 && sim > bestTok {
+				bestTok = sim
+			}
+		}
+		matched += bestTok
+	}
+
+	minLen := float64(minInt(len(setA), len(setB)))
+	union := float64(len(setA)+len(setB)) - matched
+	if union <= 0 {
+		return 1.0
+	}
+	jaccard := matched / union
+	coverage := matched / minLen
+	return 0.55*coverage + 0.45*jaccard
+}
+
+func levenshteinSimilarity(a, b string) float64 {
+	ra := []rune(a)
+	rb := []rune(b)
+	la, lb := len(ra), len(rb)
+	if la == 0 || lb == 0 {
+		return 0
+	}
+	prev := make([]int, lb+1)
+	curr := make([]int, lb+1)
+	for j := 0; j <= lb; j++ {
+		prev[j] = j
+	}
+	for i := 1; i <= la; i++ {
+		curr[0] = i
+		for j := 1; j <= lb; j++ {
+			cost := 0
+			if ra[i-1] != rb[j-1] {
+				cost = 1
+			}
+			del := prev[j] + 1
+			ins := curr[j-1] + 1
+			sub := prev[j-1] + cost
+			curr[j] = minInt(del, minInt(ins, sub))
+		}
+		prev, curr = curr, prev
+	}
+	dist := prev[lb]
+	maxLen := maxInt(la, lb)
+	return 1.0 - float64(dist)/float64(maxLen)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

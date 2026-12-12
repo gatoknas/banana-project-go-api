@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ayurami — Escáner IA de Compras (Local)</title>
+<style>
+  :root {
+    --bg: #0f1219; --card: #181d29; --card2: #121620; --border: #2c3448;
+    --accent: #facc15; --accent-dark: #ca8a04; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    --text: #f3f4f6; --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 12px 20px; background: #141824; border-bottom: 2px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 18px; color: var(--accent); letter-spacing: 0.3px; }
+  .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+    border-radius: 999px; font-size: 12px; font-weight: 600; background: #23293a; border: 1px solid var(--border);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+
+  .auth-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 20px; background: #111520; border-bottom: 1px solid var(--border); font-size: 13px;
+  }
+  .auth-bar select, .auth-bar input {
+    background: #1c2233; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px;
+  }
+
+  main { display: grid; grid-template-columns: 430px 1fr; gap: 16px; padding: 16px 20px; align-items: start; }
+  @media (max-width: 1120px) { main { grid-template-columns: 1fr; } }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .card h2 { margin: 0 0 10px 0; font-size: 15px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  select, input[type=text], input[type=password], input[type=date], input[type=number], textarea {
+    background: #111622; color: var(--text); border: 1px solid #334155;
+    border-radius: 8px; padding: 7px 9px; font-size: 13px;
+  }
+  input.invalid, select.invalid { border-color: var(--err) !important; background: rgba(239,68,68,0.12) !important; }
+  button {
+    background: #252c3f; color: var(--text); border: 1px solid #3c4660;
+    border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.12); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #111; border: none; font-weight: 800; }
+  button.ok { background: #16a34a; color: #fff; border: none; font-weight: 700; }
+  button.warn { background: #d97706; color: #fff; border: none; font-weight: 700; }
+  button.danger { background: #b91c1c; color: #fff; border: none; }
+  button.sm { padding: 4px 8px; font-size: 12px; }
+
+  .viewport {
+    position: relative; background: #000; border-radius: 10px; overflow: hidden;
+    min-height: 260px; display: flex; align-items: center; justify-content: center;
+  }
+  #video { max-width: 100%; max-height: 330px; display: block; transition: transform 0.15s ease; }
+  .guide { position: absolute; inset: 14px; border: 2px dashed rgba(250,204,21,0.45); border-radius: 8px; pointer-events: none; }
+
+  .dropzone {
+    margin-top: 10px; border: 2px dashed #3b4661; border-radius: 10px; padding: 10px;
+    text-align: center; font-size: 12px; color: var(--muted); cursor: pointer;
+  }
+  .dropzone.dragover { border-color: var(--accent); color: var(--accent); background: rgba(250,204,21,0.06); }
+
+  .queue-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 300px; overflow-y: auto; }
+  .q-item {
+    display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px;
+    background: var(--card2); border: 1px solid var(--border); cursor: pointer;
+  }
+  .q-item.active { border-color: var(--accent); background: #1d2334; }
+  .q-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #000; }
+  .q-meta { flex: 1; min-width: 0; font-size: 12px; }
+  .q-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .tag.matched { background: rgba(34,197,94,0.18); color: #86efac; }
+  .tag.suggested { background: rgba(245,158,11,0.2); color: #fcd34d; }
+  .tag.candidate { background: rgba(239,68,68,0.2); color: #fca5a5; }
+  .tag.info { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+
+  .review-grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 1440px) { .review-grid { grid-template-columns: 1fr; } }
+
+  .photo-pane { background: #0b0e14; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+  .photo-pane img { max-width: 100%; max-height: 520px; border-radius: 6px; cursor: zoom-in; }
+  .photo-pane img.zoomed { max-height: none; width: 100%; cursor: zoom-out; }
+
+  .banner { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
+  .banner.ok { background: rgba(34,197,94,0.15); border: 1px solid var(--ok); color: #bbf7d0; }
+  .banner.warn { background: rgba(245,158,11,0.15); border: 1px solid var(--warn); color: #fde68a; }
+  .banner.err { background: rgba(239,68,68,0.16); border: 1px solid var(--err); color: #fecaca; }
+
+  .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .field label { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+  .field select, .field input { width: 100%; }
+
+  .items-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  .items-table th, .items-table td { padding: 6px 5px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .items-table th { text-align: left; color: var(--accent); font-size: 11px; text-transform: uppercase; }
+  .items-table input, .items-table select { width: 100%; padding: 5px 6px; font-size: 12px; }
+  .raw-ocr { font-size: 11px; color: var(--muted); margin-bottom: 3px; word-break: break-word; }
+
+  .summary-box {
+    margin-top: 12px; padding: 12px; border-radius: 12px; background: #131826; border: 2px solid var(--border);
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+  }
+  .summary-total { font-size: 22px; font-weight: 900; color: var(--accent); }
+  .blockers { margin: 8px 0 0 0; padding-left: 18px; color: #fca5a5; font-size: 12px; }
+
+  dialog {
+    background: var(--card); color: var(--text); border: 2px solid var(--accent);
+    border-radius: 14px; padding: 18px; width: min(480px, 94vw);
+  }
+  dialog::backdrop { background: rgba(0,0,0,0.7); }
+  dialog h3 { margin: 0 0 12px 0; color: var(--accent); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>🍌 Ayurami — Escáner IA de Compras</h1>
+  </div>
+  <div class="pills">
+    <span class="pill"><span id="ollamaDot" class="dot"></span><span id="ollamaLabel">Ollama...</span></span>
+    <span class="pill"><span id="apiDot" class="dot"></span><span id="apiLabel">API: sin sesión</span></span>
+    <button id="refreshCatalogBtn" class="sm" type="button" disabled>↻ Actualizar Catálogo</button>
+  </div>
+</header>
+
+<div class="auth-bar">
+  <strong>API Destino:</strong>
+  <select id="targetSelect">
+    <option value="https://api.ayurami.com">Producción VPS (https://api.ayurami.com)</option>
+    <option value="http://localhost:8082">Local Dev (http://localhost:8082)</option>
+  </select>
+  <input id="loginUser" type="text" placeholder="Usuario admin" value="admin" style="width:140px;" />
+  <input id="loginPass" type="password" placeholder="Contraseña" style="width:160px;" />
+  <button id="loginBtn" class="primary sm" type="button">Iniciar Sesión</button>
+  <button id="logoutBtn" class="sm" type="button" style="display:none;">Cerrar Sesión</button>
+  <span id="authMsg" style="color:var(--muted);"></span>
+</div>
+
+<main>
+  <!-- LEFT: CAMERA & QUEUE -->
+  <section class="card">
+    <h2>
+      <span>1. Captura &amp; Cola de Recibos</span>
+      <span id="queueCounter" class="tag info">0 en cola</span>
+    </h2>
+
+    <div class="controls">
+      <select id="cameraSelect" title="Cámara" style="flex:1;"></select>
+      <select id="resSelect" title="Resolución">
+        <option value="3840x2160">4K</option>
+        <option value="1920x1080" selected>1080p</option>
+        <option value="1280x720">720p</option>
+      </select>
+      <button id="rotateCamBtn" type="button" title="Rotación de captura">↻ <span id="rotLabel">270°</span></button>
+    </div>
+
+    <div class="viewport">
+      <video id="video" autoplay playsinline></video>
+      <div class="guide"></div>
+    </div>
+
+    <div class="controls" style="margin-top:10px; justify-content:space-between;">
+      <label style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer;">
+        <input id="contrastChk" type="checkbox" /> Alto Contraste (calco / lápiz)
+      </label>
+      <div style="display:flex; gap:6px;">
+        <button id="snapQueueBtn" type="button">+ A la Cola</button>
+        <button id="snapNowBtn" class="primary" type="button">📸 Capturar y Leer</button>
+      </div>
+    </div>
+
+    <div id="dropzone" class="dropzone">
+      Arrastra fotos de recibos aquí o haz clic para seleccionar archivos (.jpg / .png)
+      <input id="fileInput" type="file" accept="image/*" multiple style="display:none;" />
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+      <strong style="font-size:13px;">Cola de Recibos</strong>
+      <button id="scanAllBtn" class="sm" type="button">▶ Leer Pendientes</button>
+    </div>
+    <div id="queueList" class="queue-list"></div>
+  </section>
+
+  <!-- RIGHT: SIDE-BY-SIDE REVIEWER -->
+  <section class="card">
+    <h2>
+      <span>2. Revisión, Cruce con BD y Registro</span>
+      <span id="scanTelemetry" class="tag info">Selecciona o captura un recibo</span>
+    </h2>
+
+    <div id="emptyState" style="padding:36px; text-align:center; color:var(--muted);">
+      Captura una factura con tu cámara o sube una foto para extraer proveedor, productos y totales automáticamente.
+    </div>
+
+    <div id="reviewArea" style="display:none;">
+      <div id="dupBanner" class="banner warn" style="display:none;"></div>
+      <div id="warnBanner" class="banner warn" style="display:none;"></div>
+      <div id="okBanner" class="banner ok" style="display:none;"></div>
+      <div id="errBanner" class="banner err" style="display:none;"></div>
+
+      <div class="review-grid">
+        <!-- Zoomable receipt image + quick re-scan tools -->
+        <div class="photo-pane">
+          <img id="reviewPhoto" alt="Recibo capturado" title="Clic para hacer zoom" />
+          <div class="controls" style="margin-top:10px; justify-content:center;">
+            <button id="rescanLeftBtn" class="sm" type="button">↺ -90° Re-leer</button>
+            <button id="rescanRightBtn" class="sm" type="button">↻ +90° Re-leer</button>
+            <button id="rescanContrastBtn" class="sm" type="button">◐ Re-leer Contraste</button>
+          </div>
+          <div id="rawHeaderHint" style="font-size:11px; color:var(--muted); margin-top:6px; text-align:left;"></div>
+        </div>
+
+        <!-- Editable Purchase Form -->
+        <div>
+          <div class="form-row">
+            <div class="field" style="grid-column: span 2;">
+              <label>
+                Proveedor
+                <span id="supStatusTag" class="tag" style="margin-left:6px;"></span>
+              </label>
+              <div style="display:flex; gap:6px;">
+                <select id="supplierSelect" style="flex:1;"></select>
+                <button id="createSupplierBtn" class="warn sm" type="button">+ Nuevo Proveedor</button>
+              </div>
+              <div id="supReason" style="font-size:11px; color:var(--muted); margin-top:3px;"></div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="field">
+              <label>Fecha de Compra</label>
+              <input id="purchaseDate" type="date" />
+            </div>
+            <div class="field">
+              <label>Nº Factura / Remisión</label>
+              <input id="invoiceNumber" type="text" placeholder="Ej: FEP 182815" />
+            </div>
+            <div class="field">
+              <label>Total Leído en Recibo (COP)</label>
+              <input id="declaredTotal" type="number" step="1" min="0" />
+            </div>
+          </div>
+
+          <div class="field" style="margin-bottom:10px;">
+            <label>Notas / Observaciones</label>
+            <input id="purchaseNotes" type="text" placeholder="Observaciones opcionales" />
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
+            <strong style="font-size:13px;">Líneas de Productos</strong>
+            <button id="addLineBtn" class="sm" type="button">+ Agregar Línea Manual</button>
+          </div>
+
+          <table class="items-table">
+            <thead>
+              <tr>
+                <th style="width:34%;">Producto (BD / Candidato)</th>
+                <th style="width:14%;">Unidad</th>
+                <th style="width:11%;">Cant.</th>
+                <th style="width:15%;">Costo Unit. ($)</th>
+                <th style="width:10%;">Factor</th>
+                <th style="width:12%;">Subtotal</th>
+                <th style="width:4%;"></th>
+              </tr>
+            </thead>
+            <tbody id="itemsBody"></tbody>
+          </table>
+
+          <div class="summary-box">
+            <div>
+              <div style="font-size:12px; color:var(--muted);">Total Calculado (de líneas):</div>
+              <div id="computedTotalLabel" class="summary-total">$ 0</div>
+              <div id="diffRow" style="display:none; margin-top:6px; font-size:12px; color:#fcd34d;">
+                <label style="cursor:pointer;">
+                  <input id="ackMismatchChk" type="checkbox" />
+                  <span id="diffText"></span>
+                </label>
+              </div>
+              <ul id="blockersList" class="blockers"></ul>
+            </div>
+            <div>
+              <button id="submitPurchaseBtn" class="ok" type="button" style="padding:12px 20px; font-size:15px;" disabled>
+                ✅ Registrar Compra en Ayurami
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Modal: Confirm New Supplier Candidate -->
+<dialog id="supplierModal">
+  <h3>Confirmar Nuevo Proveedor</h3>
+  <p style="font-size:12px; color:var(--muted); margin-top:0;">
+    Este proveedor no fue encontrado en la base de datos. Revisa los datos antes de crearlo en Ayurami.
+  </p>
+  <div class="field" style="margin-bottom:8px;">
+    <label>Razón Social / Nombre *</label>
+    <input id="newSupName" type="text" required />
+  </div>
+  <div class="form-row">
+    <div class="field">
+      <label>NIT / Cédula (opcional)</label>
+      <input id="newSupTax" type="text" />
+    </div>
+    <div class="field">
+      <label>Teléfono *</label>
+      <input id="newSupPhone" type="text" required />
+    </div>
+  </div>
+  <div class="field" style="margin-bottom:8px;">
+    <label>Nombre de Contacto (opcional)</label>
+    <input id="newSupContact" type="text" />
+  </div>
+  <div class="field">
+    <label>Descripción / Productos que vende (opcional)</label>
+    <input id="newSupDesc" type="text" />
+  </div>
+  <div id="newSupErr" style="color:#fca5a5; font-size:12px; margin-top:8px;"></div>
+  <div class="modal-actions">
+    <button id="cancelSupModal" type="button">Cancelar</button>
+    <button id="confirmSupModal" class="primary" type="button">Crear Proveedor</button>
+  </div>
+</dialog>
+
+<!-- Modal: Confirm New Product Candidate -->
+<dialog id="productModal">
+  <h3>Confirmar Nuevo Producto</h3>
+  <p style="font-size:12px; color:var(--muted); margin-top:0;">
+    Este producto no existe en el catálogo. Confirma categoría, unidad base y precio de venta para crearlo.
+  </p>
+  <div class="field" style="margin-bottom:8px;">
+    <label>Nombre del Producto *</label>
+    <input id="newProdName" type="text" required />
+  </div>
+  <div class="form-row">
+    <div class="field">
+      <label>Categoría *</label>
+      <select id="newProdCat"></select>
+    </div>
+    <div class="field">
+      <label>Unidad Base *</label>
+      <select id="newProdUnit"></select>
+    </div>
+  </div>
+  <div class="form-row">
+    <div class="field">
+      <label>Precio de Venta (COP, 0 si es insumo)</label>
+      <input id="newProdPrice" type="number" min="0" step="100" value="0" />
+    </div>
+    <div class="field" style="display:flex; align-items:flex-end;">
+      <label style="display:flex; align-items:center; gap:6px; cursor:pointer; text-transform:none;">
+        <input id="newProdForSale" type="checkbox" /> Disponible para venta en POS
+      </label>
+    </div>
+  </div>
+  <div id="newProdErr" style="color:#fca5a5; font-size:12px; margin-top:8px;"></div>
+  <div class="modal-actions">
+    <button id="cancelProdModal" type="button">Cancelar</button>
+    <button id="confirmProdModal" class="primary" type="button">Crear Producto</button>
+  </div>
+</dialog>
+
+<canvas id="canvas" style="display:none;"></canvas>
+
+<script>
+const state = {
+  auth: { authenticated: false, baseUrl: 'https://api.ayurami.com', username: '' },
+  catalog: { suppliers: [], products: [], unitsOfMeasure: [], categories: [], purchases: [] },
+  queue: [],
+  activeId: null,
+  rotationDeg: Number(localStorage.getItem('ayurami_cam_rot') ?? 270),
+  stream: null,
+  productModalRowIdx: null,
+};
+
+const $ = id => document.getElementById(id);
+const fmtCOP = n => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(n) || 0);
+
+// --- Health & Auth ---
+async function refreshHealth() {
+  try {
+    const h = await fetch('/api/health').then(r => r.json());
+    $('ollamaDot').className = 'dot ' + (h.ollamaOk ? 'ok' : 'err');
+    $('ollamaLabel').textContent = h.ollamaOk ? `${h.model} (Ollama ${h.ollamaVersion})` : `Ollama offline`;
+    applyAuthState(h.auth);
+    if (h.auth && h.auth.authenticated) {
+      await refreshCatalog();
+    }
+  } catch (e) {
+    $('ollamaDot').className = 'dot err';
+    $('ollamaLabel').textContent = 'Error de conexión';
+  }
+}
+
+function applyAuthState(auth) {
+  state.auth = auth || { authenticated: false, baseUrl: $('targetSelect').value };
+  $('apiDot').className = 'dot ' + (state.auth.authenticated ? 'ok' : 'err');
+  $('apiLabel').textContent = state.auth.authenticated
+    ? `${state.auth.username} @ ${state.auth.baseUrl.replace(/^https?:\/\//, '')}`
+    : 'API: sin sesión';
+  $('refreshCatalogBtn').disabled = !state.auth.authenticated;
+  $('logoutBtn').style.display = state.auth.authenticated ? 'inline-block' : 'none';
+  if (state.auth.baseUrl) $('targetSelect').value = state.auth.baseUrl;
+}
+
+async function refreshCatalog() {
+  const res = await fetch('/api/catalog');
+  if (!res.ok) return;
+  state.catalog = await res.json();
+  $('authMsg').textContent = `Catálogo cargado: ${state.catalog.suppliers.length} proveedores, ${state.catalog.products.length} productos.`;
+  renderActiveReview();
+}
+
+$('loginBtn').addEventListener('click', async () => {
+  $('authMsg').textContent = 'Autenticando...';
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      baseUrl: $('targetSelect').value,
+      username: $('loginUser').value.trim(),
+      password: $('loginPass').value
+    })
+  });
+  $('loginPass').value = '';
+  const data = await res.json();
+  if (!res.ok) {
+    $('authMsg').textContent = 'Error: ' + (data.error || 'credenciales inválidas');
+    return;
+  }
+  applyAuthState(data);
+  await refreshCatalog();
+});
+
+$('logoutBtn').addEventListener('click', async () => {
+  const data = await fetch('/api/auth/logout', { method: 'POST' }).then(r => r.json());
+  applyAuthState(data);
+  $('authMsg').textContent = 'Sesión cerrada.';
+});
+
+$('refreshCatalogBtn').addEventListener('click', refreshCatalog);
+
+// --- Camera ---
+function updateCamRotationUI() {
+  $('rotLabel').textContent = state.rotationDeg + '°';
+  $('video').style.transform = state.rotationDeg ? `rotate(${state.rotationDeg}deg)` : 'none';
+  localStorage.setItem('ayurami_cam_rot', String(state.rotationDeg));
+}
+
+async function listCameras() {
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const prev = $('cameraSelect').value;
+  $('cameraSelect').innerHTML = '';
+  devs.forEach((d, i) => {
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = d.label || `Cámara ${i + 1}`;
+    $('cameraSelect').appendChild(opt);
+  });
+  if (prev && [...$('cameraSelect').options].some(o => o.value === prev)) $('cameraSelect').value = prev;
+}
+
+async function startCamera() {
+  if (state.stream) state.stream.getTracks().forEach(t => t.stop());
+  const [w, h] = $('resSelect').value.split('x').map(Number);
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: $('cameraSelect').value ? { exact: $('cameraSelect').value } : undefined, width: { ideal: w }, height: { ideal: h } },
+      audio: false
+    });
+    $('video').srcObject = state.stream;
+    await listCameras();
+  } catch (e) {
+    $('authMsg').textContent = 'Cámara no disponible: ' + e.message;
+  }
+}
+
+$('rotateCamBtn').addEventListener('click', () => {
+  state.rotationDeg = (state.rotationDeg + 90) % 360;
+  updateCamRotationUI();
+});
+$('cameraSelect').addEventListener('change', startCamera);
+$('resSelect').addEventListener('change', startCamera);
+
+function captureCameraBlob() {
+  return new Promise(resolve => {
+    const v = $('video');
+    if (!v.videoWidth) return resolve(null);
+    const c = $('canvas');
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob(b => resolve(b), 'image/jpeg', 0.94);
+  });
+}
+
+// --- Queue Management ---
+function enqueueBlob(blob, label, rotateDeg, highContrast) {
+  const item = {
+    id: crypto.randomUUID(),
+    label: label || `Recibo #${state.queue.length + 1}`,
+    blob,
+    url: URL.createObjectURL(blob),
+    rotateDeg: rotateDeg ?? state.rotationDeg,
+    highContrast: !!highContrast,
+    status: 'queued', // queued | scanning | ready | registered | error
+    meta: null,
+    match: null,
+    draft: null,
+    registeredId: null,
+    error: ''
+  };
+  state.queue.push(item);
+  state.activeId = item.id;
+  renderQueue();
+  renderActiveReview();
+  return item;
+}
+
+async function scanQueueItem(item) {
+  item.status = 'scanning';
+  item.error = '';
+  renderQueue();
+  if (state.activeId === item.id) renderActiveReview();
+
+  const fd = new FormData();
+  fd.append('image', item.blob, 'receipt.jpg');
+  fd.append('rotate', String(item.rotateDeg));
+  fd.append('highContrast', item.highContrast ? 'true' : 'false');
+
+  try {
+    const res = await fetch('/api/scan', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error al escanear');
+
+    item.meta = data.meta;
+    item.match = data.match;
+    item.catalogWarning = data.catalogWarning || '';
+    const r = data.match.receipt;
+    item.draft = {
+      supplierId: data.match.supplier.matchedId || 0,
+      purchaseDate: r.purchaseDate || new Date().toISOString().slice(0, 10),
+      invoiceNumber: r.invoiceNumber || '',
+      notes: r.notes || '',
+      declaredTotal: r.declaredTotal || 0,
+      acknowledgeMathMismatch: false,
+      items: (data.match.items || []).map(it => ({
+        rawDescription: it.rawDescription || '',
+        cleanDescription: it.cleanDescription || it.rawDescription || '',
+        productId: it.matchedProductId || 0,
+        productStatus: it.productStatus || 'candidate',
+        productConfidence: it.productConfidence || 0,
+        purchaseUnitId: it.matchedUnitId || (state.catalog.unitsOfMeasure[0]?.id || 1),
+        quantityPurchased: it.quantity || 0,
+        unitCost: it.unitCost || 0,
+        conversionFactor: it.conversionFactor || 1,
+        conversionFromMemory: !!it.conversionFromMemory
+      }))
+    };
+    item.status = 'ready';
+  } catch (e) {
+    item.status = 'error';
+    item.error = e.message;
+  }
+  renderQueue();
+  if (state.activeId === item.id) renderActiveReview();
+}
+
+$('snapNowBtn').addEventListener('click', async () => {
+  const b = await captureCameraBlob();
+  if (!b) return;
+  const item = enqueueBlob(b, `Cámara ${new Date().toLocaleTimeString()}`, state.rotationDeg, $('contrastChk').checked);
+  await scanQueueItem(item);
+});
+
+$('snapQueueBtn').addEventListener('click', async () => {
+  const b = await captureCameraBlob();
+  if (!b) return;
+  enqueueBlob(b, `Cámara ${new Date().toLocaleTimeString()}`, state.rotationDeg, $('contrastChk').checked);
+});
+
+$('scanAllBtn').addEventListener('click', async () => {
+  for (const item of state.queue) {
+    if (item.status === 'queued' || item.status === 'error') {
+      await scanQueueItem(item);
+    }
+  }
+});
+
+$('dropzone').addEventListener('click', () => $('fileInput').click());
+$('dropzone').addEventListener('dragover', e => { e.preventDefault(); $('dropzone').classList.add('dragover'); });
+$('dropzone').addEventListener('dragleave', () => $('dropzone').classList.remove('dragover'));
+$('dropzone').addEventListener('drop', async e => {
+  e.preventDefault(); $('dropzone').classList.remove('dragover');
+  for (const f of e.dataTransfer.files) {
+    if (f.type.startsWith('image/')) {
+      const item = enqueueBlob(f, f.name, 0, $('contrastChk').checked);
+      if (e.dataTransfer.files.length === 1) await scanQueueItem(item);
+    }
+  }
+});
+$('fileInput').addEventListener('change', async () => {
+  const files = [...$('fileInput').files];
+  for (const f of files) {
+    const item = enqueueBlob(f, f.name, 0, $('contrastChk').checked);
+    if (files.length === 1) await scanQueueItem(item);
+  }
+  $('fileInput').value = '';
+});
+
+function renderQueue() {
+  $('queueCounter').textContent = `${state.queue.length} en cola`;
+  const list = $('queueList');
+  list.innerHTML = '';
+  state.queue.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'q-item' + (item.id === state.activeId ? ' active' : '');
+    let badge = '<span class="tag info">En cola</span>';
+    if (item.status === 'scanning') badge = '<span class="tag suggested">Leyendo IA...</span>';
+    if (item.status === 'ready') badge = item.match?.receipt?.requiresManualInput
+      ? '<span class="tag candidate">Requiere datos</span>'
+      : '<span class="tag matched">Listo</span>';
+    if (item.status === 'registered') badge = `<span class="tag matched">Registrada #${item.registeredId}</span>`;
+    if (item.status === 'error') badge = '<span class="tag candidate">Error</span>';
+
+    const title = item.match?.receipt?.supplierName || item.label;
+    div.innerHTML = `<img class="q-thumb" src="${item.url}" /><div class="q-meta"><div class="q-title">${escapeHtml(title)}</div>${badge}</div>`;
+    div.addEventListener('click', () => { state.activeId = item.id; renderQueue(); renderActiveReview(); });
+    list.appendChild(div);
+  });
+}
+
+// --- Review Panel ---
+function activeItem() { return state.queue.find(q => q.id === state.activeId) || null; }
+
+function renderActiveReview() {
+  const item = activeItem();
+  if (!item) {
+    $('emptyState').style.display = 'block';
+    $('reviewArea').style.display = 'none';
+    return;
+  }
+  $('emptyState').style.display = 'none';
+  $('reviewArea').style.display = 'block';
+  $('reviewPhoto').src = item.url;
+  $('reviewPhoto').style.transform = item.rotateDeg ? `rotate(${item.rotateDeg}deg)` : 'none';
+
+  $('dupBanner').style.display = 'none';
+  $('warnBanner').style.display = 'none';
+  $('okBanner').style.display = 'none';
+  $('errBanner').style.display = 'none';
+
+  if (item.status === 'queued') {
+    $('scanTelemetry').textContent = 'Pendiente de lectura IA';
+    $('warnBanner').style.display = 'block';
+    $('warnBanner').textContent = 'Haz clic en "Leer Pendientes" o en los botones de re-lectura debajo de la foto.';
+    return;
+  }
+  if (item.status === 'scanning') {
+    $('scanTelemetry').textContent = 'Procesando en RTX 3070 (qwen3-vl:4b-instruct)...';
+    return;
+  }
+  if (item.status === 'error') {
+    $('scanTelemetry').textContent = 'Error';
+    $('errBanner').style.display = 'block';
+    $('errBanner').textContent = item.error;
+    return;
+  }
+
+  const m = item.match;
+  const d = item.draft;
+  $('scanTelemetry').textContent = `${item.meta.wallSeconds}s | rot ${item.rotateDeg}° | ${item.meta.imageMeta}`;
+  $('rawHeaderHint').textContent = `OCR Proveedor: "${m.receipt.supplierName || '—'}" | NIT: "${m.receipt.supplierTaxId || '—'}" | Tel: "${m.receipt.supplierPhone || '—'}"`;
+
+  if (item.status === 'registered') {
+    $('okBanner').style.display = 'block';
+    $('okBanner').textContent = `✅ Compra registrada exitosamente en Ayurami con ID #${item.registeredId}.`;
+  }
+  if (m.duplicates && m.duplicates.length > 0) {
+    $('dupBanner').style.display = 'block';
+    $('dupBanner').textContent = '⚠️ Posible recibo duplicado: ' + m.duplicates.map(x => `Compra #${x.purchaseId} (Fact: ${x.invoiceNumber || '—'}, ${x.purchaseDate}, ${fmtCOP(x.totalAmount)})`).join(' | ');
+  }
+  const allWarnings = [...(m.receipt.warnings || [])];
+  if (item.catalogWarning) allWarnings.push(item.catalogWarning);
+  if (allWarnings.length > 0) {
+    $('warnBanner').style.display = 'block';
+    $('warnBanner').textContent = '⚠️ ' + allWarnings.join(' · ');
+  }
+
+  // Supplier dropdown
+  const supSel = $('supplierSelect');
+  supSel.innerHTML = '<option value="0">-- Seleccionar proveedor --</option>';
+  state.catalog.suppliers.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = String(s.id);
+    opt.textContent = `${s.companyName}${s.taxId ? ' (NIT ' + s.taxId + ')' : ''}`;
+    supSel.appendChild(opt);
+  });
+  supSel.value = String(d.supplierId || 0);
+  $('supStatusTag').className = 'tag ' + (m.supplier.status || 'candidate');
+  $('supStatusTag').textContent = m.supplier.status === 'matched'
+    ? `Coincide (${Math.round(m.supplier.confidence * 100)}%)`
+    : m.supplier.status === 'suggested'
+      ? `Sugerido (${Math.round(m.supplier.confidence * 100)}%)`
+      : 'Candidato nuevo';
+  $('supReason').textContent = m.supplier.reason || '';
+
+  $('purchaseDate').value = d.purchaseDate || '';
+  $('invoiceNumber').value = d.invoiceNumber || '';
+  $('declaredTotal').value = d.declaredTotal || 0;
+  $('purchaseNotes').value = d.notes || '';
+  $('ackMismatchChk').checked = !!d.acknowledgeMathMismatch;
+
+  renderItemsTable();
+  recomputeValidation();
+}
+
+function renderItemsTable() {
+  const item = activeItem();
+  if (!item || !item.draft) return;
+  const tbody = $('itemsBody');
+  tbody.innerHTML = '';
+
+  item.draft.items.forEach((row, idx) => {
+    const tr = document.createElement('tr');
+    const prodOptions = ['<option value="0">-- Elegir producto --</option>']
+      .concat(state.catalog.products.map(p => `<option value="${p.id}" ${p.id === row.productId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`)).join('');
+    const unitOptions = state.catalog.unitsOfMeasure
+      .map(u => `<option value="${u.id}" ${u.id === row.purchaseUnitId ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.abbreviation)})</option>`).join('');
+
+    const statusTag = row.productId > 0
+      ? `<span class="tag ${row.productStatus}">${row.productStatus === 'matched' ? 'OK' : 'Revisar'}</span>`
+      : `<span class="tag candidate">Nuevo candidato</span>`;
+
+    tr.innerHTML = `
+      <td>
+        <div class="raw-ocr">${escapeHtml(row.rawDescription || 'Línea manual')} ${statusTag}</div>
+        <div style="display:flex; gap:4px;">
+          <select class="row-prod ${row.productId <= 0 ? 'invalid' : ''}" data-idx="${idx}">${prodOptions}</select>
+          <button type="button" class="warn sm row-new-prod" data-idx="${idx}" title="Crear producto nuevo">+</button>
+        </div>
+      </td>
+      <td><select class="row-unit" data-idx="${idx}">${unitOptions}</select></td>
+      <td><input type="number" step="0.01" min="0" class="row-qty ${row.quantityPurchased <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.quantityPurchased}" /></td>
+      <td><input type="number" step="1" min="0" class="row-cost ${row.unitCost <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.unitCost}" placeholder="Manual" /></td>
+      <td>
+        <input type="number" step="0.01" min="0.0001" class="row-conv ${row.conversionFactor <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.conversionFactor}" />
+        ${row.conversionFromMemory ? '<div style="font-size:10px;color:#86efac;">memoria</div>' : ''}
+      </td>
+      <td class="row-sub" style="font-weight:700; white-space:nowrap;">${fmtCOP(row.quantityPurchased * row.unitCost)}</td>
+      <td><button type="button" class="danger sm row-del" data-idx="${idx}">✕</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll('.row-prod').forEach(el => el.addEventListener('change', e => {
+    const r = item.draft.items[Number(e.target.dataset.idx)];
+    r.productId = Number(e.target.value);
+    r.productStatus = r.productId > 0 ? 'matched' : 'candidate';
+    renderItemsTable(); recomputeValidation();
+  }));
+  tbody.querySelectorAll('.row-unit').forEach(el => el.addEventListener('change', e => {
+    item.draft.items[Number(e.target.dataset.idx)].purchaseUnitId = Number(e.target.value);
+  }));
+  tbody.querySelectorAll('.row-qty').forEach(el => el.addEventListener('input', e => {
+    const r = item.draft.items[Number(e.target.dataset.idx)];
+    r.quantityPurchased = Number(e.target.value) || 0;
+    e.target.classList.toggle('invalid', r.quantityPurchased <= 0);
+    e.target.closest('tr').querySelector('.row-sub').textContent = fmtCOP(r.quantityPurchased * r.unitCost);
+    recomputeValidation();
+  }));
+  tbody.querySelectorAll('.row-cost').forEach(el => el.addEventListener('input', e => {
+    const r = item.draft.items[Number(e.target.dataset.idx)];
+    r.unitCost = Number(e.target.value) || 0;
+    e.target.classList.toggle('invalid', r.unitCost <= 0);
+    e.target.closest('tr').querySelector('.row-sub').textContent = fmtCOP(r.quantityPurchased * r.unitCost);
+    recomputeValidation();
+  }));
+  tbody.querySelectorAll('.row-conv').forEach(el => el.addEventListener('input', e => {
+    const r = item.draft.items[Number(e.target.dataset.idx)];
+    r.conversionFactor = Number(e.target.value) || 0;
+    e.target.classList.toggle('invalid', r.conversionFactor <= 0);
+    recomputeValidation();
+  }));
+  tbody.querySelectorAll('.row-del').forEach(el => el.addEventListener('click', e => {
+    item.draft.items.splice(Number(e.target.dataset.idx), 1);
+    renderItemsTable(); recomputeValidation();
+  }));
+  tbody.querySelectorAll('.row-new-prod').forEach(el => el.addEventListener('click', e => {
+    openNewProductModal(Number(e.target.dataset.idx));
+  }));
+}
+
+function recomputeValidation() {
+  const item = activeItem();
+  if (!item || !item.draft) return;
+  const d = item.draft;
+  const blockers = [];
+
+  if (!state.auth.authenticated) blockers.push('Inicia sesión en la API destino arriba.');
+  if (item.status === 'registered') blockers.push(`Esta compra ya fue registrada (#${item.registeredId}).`);
+  if (!d.supplierId || d.supplierId <= 0) blockers.push('Selecciona un proveedor o crea el nuevo proveedor candidato.');
+  if (!d.items.length) blockers.push('No hay líneas de productos — agrega al menos una manualmente.');
+
+  let computed = 0;
+  d.items.forEach((r, i) => {
+    if (r.productId <= 0) blockers.push(`Línea #${i + 1}: selecciona o crea un producto.`);
+    if (r.quantityPurchased <= 0) blockers.push(`Línea #${i + 1}: ingresa una cantidad mayor a 0.`);
+    if (r.unitCost <= 0) blockers.push(`Línea #${i + 1}: ingresa el costo unitario manualmente (> $0).`);
+    if (r.conversionFactor <= 0) blockers.push(`Línea #${i + 1}: el factor de conversión debe ser > 0.`);
+    computed += (r.quantityPurchased || 0) * (r.unitCost || 0);
+  });
+
+  if (computed <= 0) blockers.push('No se permiten compras con total $0 — ingresa los valores manualmente.');
+
+  $('computedTotalLabel').textContent = fmtCOP(computed);
+  const declared = Number(d.declaredTotal) || 0;
+  const diff = Math.abs(computed - declared);
+  if (declared > 0 && diff > 2) {
+    $('diffRow').style.display = 'block';
+    $('diffText').textContent = `Diferencia de ${fmtCOP(diff)} contra el total leído (${fmtCOP(declared)}). Confirmo que los valores ingresados son correctos.`;
+    if (!d.acknowledgeMathMismatch) blockers.push('Corrige los precios o marca la casilla confirmando la diferencia de total.');
+  } else {
+    $('diffRow').style.display = 'none';
+  }
+
+  $('supplierSelect').classList.toggle('invalid', !d.supplierId || d.supplierId <= 0);
+  $('blockersList').innerHTML = blockers.map(b => `<li>${escapeHtml(b)}</li>`).join('');
+  $('submitPurchaseBtn').disabled = blockers.length > 0;
+}
+
+// Form field bindings
+$('supplierSelect').addEventListener('change', e => { const it = activeItem(); if (it?.draft) { it.draft.supplierId = Number(e.target.value); recomputeValidation(); } });
+$('purchaseDate').addEventListener('change', e => { const it = activeItem(); if (it?.draft) it.draft.purchaseDate = e.target.value; });
+$('invoiceNumber').addEventListener('input', e => { const it = activeItem(); if (it?.draft) it.draft.invoiceNumber = e.target.value; });
+$('declaredTotal').addEventListener('input', e => { const it = activeItem(); if (it?.draft) { it.draft.declaredTotal = Number(e.target.value) || 0; recomputeValidation(); } });
+$('purchaseNotes').addEventListener('input', e => { const it = activeItem(); if (it?.draft) it.draft.notes = e.target.value; });
+$('ackMismatchChk').addEventListener('change', e => { const it = activeItem(); if (it?.draft) { it.draft.acknowledgeMathMismatch = e.target.checked; recomputeValidation(); } });
+
+$('addLineBtn').addEventListener('click', () => {
+  const it = activeItem();
+  if (!it?.draft) return;
+  it.draft.items.push({
+    rawDescription: '', cleanDescription: '', productId: 0, productStatus: 'candidate',
+    purchaseUnitId: state.catalog.unitsOfMeasure[0]?.id || 1,
+    quantityPurchased: 1, unitCost: 0, conversionFactor: 1, conversionFromMemory: false
+  });
+  renderItemsTable(); recomputeValidation();
+});
+
+$('reviewPhoto').addEventListener('click', () => $('reviewPhoto').classList.toggle('zoomed'));
+$('rescanLeftBtn').addEventListener('click', async () => { const it = activeItem(); if (!it) return; it.rotateDeg = (it.rotateDeg + 270) % 360; await scanQueueItem(it); });
+$('rescanRightBtn').addEventListener('click', async () => { const it = activeItem(); if (!it) return; it.rotateDeg = (it.rotateDeg + 90) % 360; await scanQueueItem(it); });
+$('rescanContrastBtn').addEventListener('click', async () => { const it = activeItem(); if (!it) return; it.highContrast = !it.highContrast; await scanQueueItem(it); });
+
+// --- Candidate Supplier Modal ---
+$('createSupplierBtn').addEventListener('click', () => {
+  const it = activeItem();
+  const r = it?.match?.receipt;
+  $('newSupName').value = r?.supplierName || '';
+  $('newSupTax').value = r?.supplierTaxId || '';
+  $('newSupPhone').value = r?.supplierPhone || '';
+  $('newSupContact').value = '';
+  $('newSupDesc').value = '';
+  $('newSupErr').textContent = '';
+  $('supplierModal').showModal();
+});
+$('cancelSupModal').addEventListener('click', () => $('supplierModal').close());
+$('confirmSupModal').addEventListener('click', async () => {
+  $('newSupErr').textContent = '';
+  const payload = {
+    companyName: $('newSupName').value.trim(),
+    taxId: $('newSupTax').value.trim() || null,
+    phone: $('newSupPhone').value.trim(),
+    contactName: $('newSupContact').value.trim() || null,
+    description: $('newSupDesc').value.trim() || null
+  };
+  const res = await fetch('/api/suppliers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const data = await res.json();
+  if (!res.ok) { $('newSupErr').textContent = data.error || 'Error al crear proveedor'; return; }
+  $('supplierModal').close();
+  await refreshCatalog();
+  const it = activeItem();
+  if (it?.draft) { it.draft.supplierId = data.id; renderActiveReview(); }
+});
+
+// --- Candidate Product Modal ---
+function openNewProductModal(rowIdx) {
+  const it = activeItem();
+  const row = it?.draft?.items[rowIdx];
+  state.productModalRowIdx = rowIdx;
+  $('newProdName').value = row?.cleanDescription || row?.rawDescription || '';
+  $('newProdCat').innerHTML = state.catalog.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+  $('newProdUnit').innerHTML = state.catalog.unitsOfMeasure.map(u => `<option value="${u.id}">${escapeHtml(u.name)} (${escapeHtml(u.abbreviation)})</option>`).join('');
+  if (row?.purchaseUnitId) $('newProdUnit').value = String(row.purchaseUnitId);
+  $('newProdPrice').value = '0';
+  $('newProdForSale').checked = false;
+  $('newProdErr').textContent = '';
+  $('productModal').showModal();
+}
+$('cancelProdModal').addEventListener('click', () => $('productModal').close());
+$('confirmProdModal').addEventListener('click', async () => {
+  $('newProdErr').textContent = '';
+  const payload = {
+    name: $('newProdName').value.trim(),
+    categoryId: Number($('newProdCat').value),
+    unitOfMeasureId: Number($('newProdUnit').value),
+    sellPrice: Number($('newProdPrice').value) || 0,
+    averageCost: 0,
+    isForSale: $('newProdForSale').checked,
+    requiresRecipe: false
+  };
+  const res = await fetch('/api/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const data = await res.json();
+  if (!res.ok) { $('newProdErr').textContent = data.error || 'Error al crear producto'; return; }
+  $('productModal').close();
+  await refreshCatalog();
+  const it = activeItem();
+  if (it?.draft && state.productModalRowIdx !== null) {
+    const r = it.draft.items[state.productModalRowIdx];
+    r.productId = data.id;
+    r.productStatus = 'matched';
+    renderItemsTable();
+    recomputeValidation();
+  }
+});
+
+// --- Submit Purchase ---
+$('submitPurchaseBtn').addEventListener('click', async () => {
+  const it = activeItem();
+  if (!it?.draft) return;
+  $('submitPurchaseBtn').disabled = true;
+  $('errBanner').style.display = 'none';
+
+  const res = await fetch('/api/purchases', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(it.draft)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    $('errBanner').style.display = 'block';
+    $('errBanner').textContent = 'Error al registrar compra: ' + (data.error || 'desconocido');
+    recomputeValidation();
+    return;
+  }
+
+  it.status = 'registered';
+  it.registeredId = data.id;
+  renderQueue();
+  await refreshCatalog();
+  renderActiveReview();
+});
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+updateCamRotationUI();
+refreshHealth();
+startCamera();
+</script>
+</body>
+</html>
