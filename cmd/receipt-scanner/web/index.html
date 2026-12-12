@@ -126,34 +126,81 @@
   dialog::backdrop { background: rgba(0,0,0,0.7); }
   dialog h3 { margin: 0 0 12px 0; color: var(--accent); }
   .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+  .login-gate {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 24px; background: radial-gradient(circle at top, #182035 0%, var(--bg) 65%);
+  }
+  .login-card {
+    width: min(420px, 94vw); background: var(--card); border: 1px solid var(--border);
+    border-radius: 18px; padding: 28px 26px; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    text-align: center;
+  }
+  .login-logo {
+    width: 104px; height: 104px; margin: 0 auto 12px auto; display: block;
+    filter: drop-shadow(0 8px 18px rgba(0,0,0,0.45));
+  }
+  .login-card h1 { margin: 0; font-size: 20px; color: var(--accent); }
+  .login-subtitle { margin: 6px 0 16px 0; font-size: 13px; color: var(--muted); }
+  .login-form { text-align: left; display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .login-form .field input, .login-form .field select { width: 100%; padding: 9px 11px; font-size: 14px; }
+  .login-err { min-height: 18px; font-size: 12px; color: #fca5a5; text-align: left; }
 </style>
 </head>
 <body>
 
+<!-- LOGIN-FIRST GATE (shown whenever unauthenticated) -->
+<section id="loginGate" class="login-gate">
+  <div class="login-card">
+    <img class="login-logo" src="/favicon.png" alt="Ayurami Receipt Scanner" />
+    <h1>Ayurami — Escáner IA de Compras</h1>
+    <p class="login-subtitle">Inicia sesión para cargar tu catálogo y activar el escáner de cámara.</p>
+
+    <div style="display:flex; justify-content:center;">
+      <span class="pill"><span id="loginOllamaDot" class="dot"></span><span id="loginOllamaLabel">Verificando Ollama...</span></span>
+    </div>
+
+    <form id="loginForm" class="login-form">
+      <div class="field">
+        <label for="targetSelect">API Destino</label>
+        <select id="targetSelect">
+          <option value="https://api.ayurami.com">Producción VPS (https://api.ayurami.com)</option>
+          <option value="http://localhost:8082">Local Dev (http://localhost:8082)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="loginUser">Usuario</label>
+        <input id="loginUser" type="text" placeholder="Usuario admin" value="admin" autocomplete="username" required />
+      </div>
+      <div class="field">
+        <label for="loginPass">Contraseña</label>
+        <input id="loginPass" type="password" placeholder="Contraseña" autocomplete="current-password" required />
+      </div>
+      <div id="loginMsg" class="login-err"></div>
+      <button id="loginBtn" class="primary" type="submit" style="padding:11px 16px; font-size:15px;">
+        Iniciar Sesión
+      </button>
+    </form>
+  </div>
+</section>
+
+<!-- AUTHENTICATED WORKSPACE (hidden until login succeeds) -->
+<div id="appShell" style="display:none;">
 <header>
   <div class="brand">
     <img src="/favicon.png" alt="Ayurami Scanner" style="width:32px;height:32px;border-radius:6px;" />
-    <h1>Ayurami — Escáner IA de Compras</h1>
+    <div>
+      <h1>Ayurami — Escáner IA de Compras</h1>
+      <div id="authMsg" style="font-size:11px; color:var(--muted);"></div>
+    </div>
   </div>
   <div class="pills">
     <span class="pill"><span id="ollamaDot" class="dot"></span><span id="ollamaLabel">Ollama...</span></span>
     <span class="pill"><span id="apiDot" class="dot"></span><span id="apiLabel">API: sin sesión</span></span>
     <button id="refreshCatalogBtn" class="sm" type="button" disabled>↻ Actualizar Catálogo</button>
+    <button id="logoutBtn" class="sm" type="button">Cerrar Sesión</button>
   </div>
 </header>
-
-<div class="auth-bar">
-  <strong>API Destino:</strong>
-  <select id="targetSelect">
-    <option value="https://api.ayurami.com">Producción VPS (https://api.ayurami.com)</option>
-    <option value="http://localhost:8082">Local Dev (http://localhost:8082)</option>
-  </select>
-  <input id="loginUser" type="text" placeholder="Usuario admin" value="admin" style="width:140px;" />
-  <input id="loginPass" type="password" placeholder="Contraseña" style="width:160px;" />
-  <button id="loginBtn" class="primary sm" type="button">Iniciar Sesión</button>
-  <button id="logoutBtn" class="sm" type="button" style="display:none;">Cerrar Sesión</button>
-  <span id="authMsg" style="color:var(--muted);"></span>
-</div>
 
 <main>
   <!-- LEFT: CAMERA & QUEUE -->
@@ -330,6 +377,7 @@
     </div>
   </section>
 </main>
+</div>
 
 <!-- Modal: Confirm New Supplier Candidate -->
 <dialog id="supplierModal">
@@ -421,70 +469,115 @@ const $ = id => document.getElementById(id);
 const fmtCOP = n => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(n) || 0);
 
 // --- Health & Auth ---
+function updateOllamaBadge(ok, text) {
+  const cls = 'dot ' + (ok ? 'ok' : 'err');
+  $('ollamaDot').className = cls;
+  $('ollamaLabel').textContent = text;
+  $('loginOllamaDot').className = cls;
+  $('loginOllamaLabel').textContent = text;
+}
+
 async function refreshHealth() {
   try {
     const h = await fetch('/api/health').then(r => r.json());
-    $('ollamaDot').className = 'dot ' + (h.ollamaOk ? 'ok' : 'err');
-    $('ollamaLabel').textContent = h.ollamaOk ? `${h.model} (Ollama ${h.ollamaVersion})` : `Ollama offline`;
+    updateOllamaBadge(h.ollamaOk, h.ollamaOk ? `${h.model} (Ollama ${h.ollamaVersion})` : 'Ollama offline');
     applyAuthState(h.auth);
     if (h.auth && h.auth.authenticated) {
       await refreshCatalog();
     }
   } catch (e) {
-    $('ollamaDot').className = 'dot err';
-    $('ollamaLabel').textContent = 'Error de conexión';
+    updateOllamaBadge(false, 'Error de conexión con servidor local');
   }
 }
 
-function applyAuthState(auth) {
+function applyAuthState(auth, expiredMsg) {
+  const wasAuthed = !!state.auth.authenticated;
   state.auth = auth || { authenticated: false, baseUrl: $('targetSelect').value };
-  $('apiDot').className = 'dot ' + (state.auth.authenticated ? 'ok' : 'err');
-  $('apiLabel').textContent = state.auth.authenticated
+  const authed = !!state.auth.authenticated;
+
+  $('loginGate').style.display = authed ? 'none' : 'flex';
+  $('appShell').style.display = authed ? 'block' : 'none';
+
+  $('apiDot').className = 'dot ' + (authed ? 'ok' : 'err');
+  $('apiLabel').textContent = authed
     ? `${state.auth.username} @ ${state.auth.baseUrl.replace(/^https?:\/\//, '')}`
     : 'API: sin sesión';
-  $('refreshCatalogBtn').disabled = !state.auth.authenticated;
-  $('logoutBtn').style.display = state.auth.authenticated ? 'inline-block' : 'none';
+  $('refreshCatalogBtn').disabled = !authed;
   if (state.auth.baseUrl) $('targetSelect').value = state.auth.baseUrl;
+
+  if (authed) {
+    $('loginMsg').textContent = '';
+    if (!wasAuthed || !state.stream) {
+      startCamera();
+    }
+  } else {
+    stopCamera();
+    state.catalog = { suppliers: [], products: [], unitsOfMeasure: [], categories: [], purchases: [] };
+    if (expiredMsg) $('loginMsg').textContent = expiredMsg;
+    setTimeout(() => $('loginPass').focus(), 50);
+  }
 }
 
 async function refreshCatalog() {
   const res = await fetch('/api/catalog');
+  if (res.status === 401) {
+    applyAuthState({ authenticated: false, baseUrl: state.auth.baseUrl }, 'Sesión expirada — inicia sesión de nuevo.');
+    return;
+  }
   if (!res.ok) return;
   state.catalog = await res.json();
-  $('authMsg').textContent = `Catálogo cargado: ${state.catalog.suppliers.length} proveedores, ${state.catalog.products.length} productos.`;
+  $('authMsg').textContent = `Catálogo cargado: ${state.catalog.suppliers.length} proveedores · ${state.catalog.products.length} productos`;
   renderActiveReview();
 }
 
-$('loginBtn').addEventListener('click', async () => {
-  $('authMsg').textContent = 'Autenticando...';
-  const res = await fetch('/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      baseUrl: $('targetSelect').value,
-      username: $('loginUser').value.trim(),
-      password: $('loginPass').value
-    })
-  });
-  $('loginPass').value = '';
-  const data = await res.json();
-  if (!res.ok) {
-    $('authMsg').textContent = 'Error: ' + (data.error || 'credenciales inválidas');
-    return;
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('loginBtn').disabled = true;
+  $('loginMsg').style.color = 'var(--muted)';
+  $('loginMsg').textContent = 'Autenticando...';
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        baseUrl: $('targetSelect').value,
+        username: $('loginUser').value.trim(),
+        password: $('loginPass').value
+      })
+    });
+    $('loginPass').value = '';
+    const data = await res.json();
+    if (!res.ok) {
+      $('loginMsg').style.color = '#fca5a5';
+      $('loginMsg').textContent = 'Error: ' + (data.error || 'credenciales inválidas');
+      return;
+    }
+    applyAuthState(data);
+    await refreshCatalog();
+  } catch (err) {
+    $('loginMsg').style.color = '#fca5a5';
+    $('loginMsg').textContent = 'Error de conexión: ' + err.message;
+  } finally {
+    $('loginBtn').disabled = false;
   }
-  applyAuthState(data);
-  await refreshCatalog();
 });
 
 $('logoutBtn').addEventListener('click', async () => {
   const data = await fetch('/api/auth/logout', { method: 'POST' }).then(r => r.json());
-  applyAuthState(data);
-  $('authMsg').textContent = 'Sesión cerrada.';
+  applyAuthState(data, '');
 });
 
 $('refreshCatalogBtn').addEventListener('click', refreshCatalog);
 
 // --- Camera ---
+function stopCamera() {
+  if (state.stream) {
+    state.stream.getTracks().forEach(t => t.stop());
+    state.stream = null;
+  }
+  $('video').srcObject = null;
+}
+
 function updateCamRotationUI() {
   $('rotLabel').textContent = state.rotationDeg + '°';
   $('video').style.transform = state.rotationDeg ? `rotate(${state.rotationDeg}deg)` : 'none';
@@ -505,7 +598,8 @@ async function listCameras() {
 }
 
 async function startCamera() {
-  if (state.stream) state.stream.getTracks().forEach(t => t.stop());
+  stopCamera();
+  if (!state.auth.authenticated) return;
   const [w, h] = $('resSelect').value.split('x').map(Number);
   try {
     state.stream = await navigator.mediaDevices.getUserMedia({
@@ -1093,7 +1187,8 @@ $('submitPurchaseBtn').addEventListener('click', async () => {
   }
 
   const sup = state.catalog.suppliers.find(s => Number(s.id) === Number(it.draft.supplierId));
-  const submittedTotal = (it.draft.items || []).reduce((acc, r) => acc + (Number(r.quantityPurchased) || 0) * (Number(r.unitCost) || 0), 0);
+  const linesSum = (it.draft.items || []).reduce((acc, r) => acc + (Number(r.quantityPurchased) || 0) * (Number(r.unitCost) || 0), 0);
+  const submittedTotal = it.draft.taxIncluded === false ? (linesSum + (Number(it.draft.taxAmount) || 0)) : linesSum;
 
   it.status = 'registered';
   it.registeredId = data.id;
@@ -1114,7 +1209,6 @@ function escapeHtml(s) {
 
 updateCamRotationUI();
 refreshHealth();
-startCamera();
 </script>
 </body>
 </html>
