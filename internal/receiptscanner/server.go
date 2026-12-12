@@ -311,6 +311,8 @@ func (s *Server) handleCreatePurchase(w http.ResponseWriter, r *http.Request) {
 			QuantityPurchased: it.QuantityPurchased,
 			UnitCost:          it.UnitCost,
 			ConversionFactor:  it.ConversionFactor,
+			TaxRate:           it.TaxRate,
+			TaxAmount:         it.TaxAmount,
 		})
 	}
 
@@ -327,6 +329,8 @@ func (s *Server) handleCreatePurchase(w http.ResponseWriter, r *http.Request) {
 		SupplierID:    sub.SupplierID,
 		PurchaseDate:  &purchaseDate,
 		InvoiceNumber: invPtr,
+		TaxAmount:     sub.TaxAmount,
+		TaxIncluded:   sub.TaxIncluded,
 		Notes:         notesPtr,
 		Items:         items,
 	}

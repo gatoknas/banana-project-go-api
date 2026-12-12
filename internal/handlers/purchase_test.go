@@ -123,6 +123,18 @@ func TestPurchaseHandler_Create(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
+			name:           "Negative taxAmount 400",
+			body:           `{"supplierId": 1, "taxAmount": -50, "items": [{"productId": 1, "quantityPurchased": 1, "unitCost": 5000}]}`,
+			mockSetup:      func(m *MockPurchaseRepoForHandler) {},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "Invalid item taxRate 400",
+			body:           `{"supplierId": 1, "items": [{"productId": 1, "quantityPurchased": 1, "unitCost": 5000, "taxRate": 120}]}`,
+			mockSetup:      func(m *MockPurchaseRepoForHandler) {},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
 			name: "Validation error empty items 400",
 			body: `{"supplierId": 1, "items": []}`,
 			mockSetup: func(m *MockPurchaseRepoForHandler) {},

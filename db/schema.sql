@@ -135,6 +135,8 @@ CREATE TABLE purchases (
     purchase_date TIMESTAMPTZ NOT NULL,
     invoice_number VARCHAR(50) NULL,
     total_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    tax_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    tax_included BOOLEAN NOT NULL DEFAULT TRUE,
     notes TEXT NULL,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     
@@ -150,6 +152,8 @@ CREATE TABLE purchase_details (
     quantity_purchased DECIMAL(12, 4) NOT NULL,
     unit_cost DECIMAL(12, 2) NOT NULL,
     conversion_factor DECIMAL(12, 4) NOT NULL DEFAULT 1.0000,
+    tax_rate DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
+    tax_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
     
     CONSTRAINT fk_purchase_details_purchase FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE,
     CONSTRAINT fk_purchase_details_product FOREIGN KEY (product_id) REFERENCES products(id),

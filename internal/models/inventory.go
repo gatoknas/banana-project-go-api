@@ -52,6 +52,10 @@ type Purchase struct {
 	InvoiceNumber *string `json:"invoiceNumber" db:"invoice_number"`
 	// TotalAmount is the sum paid for the purchase (Spanish: Total de la Compra).
 	TotalAmount float64 `json:"totalAmount" db:"total_amount"`
+	// TaxAmount is the total Colombian IVA tax recorded on the purchase (Spanish: IVA Total).
+	TaxAmount float64 `json:"taxAmount" db:"tax_amount"`
+	// TaxIncluded indicates whether line unit costs already include IVA (Spanish: Precios con IVA Incluido).
+	TaxIncluded bool `json:"taxIncluded" db:"tax_included"`
 	// Notes is any additional comment or observation (Spanish: Observaciones).
 	Notes *string `json:"notes" db:"notes"`
 	// CreatedAt is the creation timestamp (Spanish: Creado En).
@@ -80,6 +84,10 @@ type PurchaseDetail struct {
 	UnitCost float64 `json:"unitCost" db:"unit_cost"`
 	// ConversionFactor is the ratio of base units per purchase unit (Spanish: Factor de Conversión).
 	ConversionFactor float64 `json:"conversionFactor" db:"conversion_factor"`
+	// TaxRate is the optional IVA percentage applied to this line item (e.g. 0, 5, 19) (Spanish: Porcentaje IVA).
+	TaxRate float64 `json:"taxRate" db:"tax_rate"`
+	// TaxAmount is the IVA amount attributed to this line item (Spanish: Valor IVA Línea).
+	TaxAmount float64 `json:"taxAmount" db:"tax_amount"`
 	// Subtotal is the total price for this line item (Spanish: Subtotal).
 	Subtotal float64 `json:"subtotal"`
 	// BaseQuantity is the effective quantity added to inventory stock (Spanish: Cantidad Base).

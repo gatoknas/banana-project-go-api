@@ -267,6 +267,23 @@ func TestValidateSubmission(t *testing.T) {
 			},
 			wantErr: nil,
 		},
+		{
+			name: "Negative taxAmount rejected",
+			sub: PurchaseSubmission{
+				SupplierID: 1,
+				TaxAmount:  -100,
+				Items:      []PurchaseSubmissionItem{{ProductID: 1, QuantityPurchased: 1, UnitCost: 1000, ConversionFactor: 1}},
+			},
+			wantErr: ErrInvalidTaxAmount,
+		},
+		{
+			name: "Invalid item taxRate rejected",
+			sub: PurchaseSubmission{
+				SupplierID: 1,
+				Items:      []PurchaseSubmissionItem{{ProductID: 1, QuantityPurchased: 1, UnitCost: 1000, ConversionFactor: 1, TaxRate: 120}},
+			},
+			wantErr: ErrInvalidTaxRate,
+		},
 	}
 
 	for _, tt := range tests {
