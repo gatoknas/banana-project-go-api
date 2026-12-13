@@ -3,158 +3,694 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Ayurami — Escáner IA local para captura, cruce con catálogo y registro de compras." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
 <link rel="icon" type="image/png" href="/favicon.png" />
-<title>Ayurami — Escáner IA de Compras (Local)</title>
+<title>Ayurami — Escáner IA de Compras</title>
 <style>
   :root {
-    --bg: #0f1219; --card: #181d29; --card2: #121620; --border: #2c3448;
-    --accent: #facc15; --accent-dark: #ca8a04; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
-    --text: #f3f4f6; --muted: #94a3b8;
+    color-scheme: light;
+    --emerald: #016a4d;
+    --emerald-dark: #014f39;
+    --crimson: #b73301;
+    --crimson-dark: #8f2600;
+    --golden: #fab214;
+    --goldenrod: #FFD700;
+    --less-golden: #efbe78;
+    --guayaba: #de9a7f;
+    --cream: #FFFDD0;
+    --paper: #fffef0;
+    --invalid-bg: #fde8e2;
+    --ink: #1a1208;
+    --muted: #6f6152;
+    --sky: #3498DB;
+    --turquoise: #40E0D0;
+    --shadow-retro: 4px 4px 0px 0px rgba(0, 0, 0, 0.85);
+    --shadow-retro-sm: 2px 2px 0px 0px rgba(0, 0, 0, 0.85);
+    --shadow-retro-lg: 8px 8px 0px 0px rgba(0, 0, 0, 0.85);
+    --font-ui: 'Outfit', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
   }
-  * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
-  body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
 
-  header {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 12px; padding: 12px 20px; background: #141824; border-bottom: 2px solid var(--border);
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--emerald);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
   }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .brand h1 { margin: 0; font-size: 18px; color: var(--accent); letter-spacing: 0.3px; }
+  ::selection { background: var(--goldenrod); color: var(--crimson); }
+  :focus-visible { outline: 3px solid var(--goldenrod); outline-offset: 2px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* Retro Scrollbars matching Ayurami Admin */
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-track { background: var(--emerald); border-left: 2px solid var(--ink); }
+  ::-webkit-scrollbar-thumb { background: var(--golden); border: 2px solid var(--ink); border-radius: 999px; }
+
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  /* Top Navbar matching DashboardView.vue */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 22px;
+    background: var(--crimson);
+    border-bottom: 6px solid var(--golden);
+    box-shadow: var(--shadow-retro);
+    color: var(--cream);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    border: 2px solid var(--ink);
+    background: var(--cream);
+    padding: 2px;
+    box-shadow: var(--shadow-retro-sm);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--golden);
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
+  }
+  .brand-sub {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--cream);
+    opacity: 0.92;
+  }
+
   .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .pill {
-    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
-    border-radius: 999px; font-size: 12px; font-weight: 600; background: #23293a; border: 1px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    background: var(--cream);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    box-shadow: var(--shadow-retro-sm);
   }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-  .dot.ok { background: var(--ok); }
-  .dot.err { background: var(--err); }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--muted);
+    border: 1.5px solid var(--ink);
+    flex-shrink: 0;
+  }
+  .dot.ok { background: #16a34a; }
+  .dot.err { background: var(--crimson); }
 
-  .auth-bar {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-    padding: 10px 20px; background: #111520; border-bottom: 1px solid var(--border); font-size: 13px;
+  /* Workspace Grid */
+  main {
+    display: grid;
+    grid-template-columns: 440px 1fr;
+    gap: 20px;
+    padding: 20px 22px;
+    align-items: start;
+    max-width: 1760px;
+    margin: 0 auto;
   }
-  .auth-bar select, .auth-bar input {
-    background: #1c2233; color: var(--text); border: 1px solid var(--border);
-    border-radius: 8px; padding: 6px 10px; font-size: 13px;
-  }
-
-  main { display: grid; grid-template-columns: 430px 1fr; gap: 16px; padding: 16px 20px; align-items: start; }
   @media (max-width: 1120px) { main { grid-template-columns: 1fr; } }
 
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
-  .card h2 { margin: 0 0 10px 0; font-size: 15px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+  /* Retro Cream Panels matching retro-panel-cream */
+  .card {
+    background: var(--cream);
+    color: var(--ink);
+    border: 6px solid var(--golden);
+    border-radius: 24px;
+    padding: 18px;
+    box-shadow: var(--shadow-retro);
+  }
+  .card h2 {
+    margin: 0 0 14px 0;
+    padding-bottom: 10px;
+    border-bottom: 3px solid var(--ink);
+    font-size: 16px;
+    font-weight: 900;
+    color: var(--crimson);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
 
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-  select, input[type=text], input[type=password], input[type=date], input[type=number], textarea {
-    background: #111622; color: var(--text); border: 1px solid #334155;
-    border-radius: 8px; padding: 7px 9px; font-size: 13px;
-  }
-  input.invalid, select.invalid { border-color: var(--err) !important; background: rgba(239,68,68,0.12) !important; }
-  button {
-    background: #252c3f; color: var(--text); border: 1px solid #3c4660;
-    border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
-  }
-  button:hover:not(:disabled) { filter: brightness(1.12); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  button.primary { background: var(--accent); color: #111; border: none; font-weight: 800; }
-  button.ok { background: #16a34a; color: #fff; border: none; font-weight: 700; }
-  button.warn { background: #d97706; color: #fff; border: none; font-weight: 700; }
-  button.danger { background: #b91c1c; color: #fff; border: none; }
-  button.sm { padding: 4px 8px; font-size: 12px; }
 
-  .viewport {
-    position: relative; background: #000; border-radius: 10px; overflow: hidden;
-    min-height: 260px; display: flex; align-items: center; justify-content: center;
+  /* High-Contrast Retro Inputs & Selects (100% opaque cream + ink for Windows Chromium) */
+  select,
+  input[type=text],
+  input[type=password],
+  input[type=date],
+  input[type=number],
+  textarea {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-weight: 700;
+    border: 3px solid var(--ink);
+    border-radius: 12px;
+    padding: 7px 10px;
+    font-size: 13px;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
   }
-  #video { max-width: 100%; max-height: 330px; display: block; transition: transform 0.15s ease; }
-  .guide { position: absolute; inset: 14px; border: 2px dashed rgba(250,204,21,0.45); border-radius: 8px; pointer-events: none; }
+  input[type=number], input[type=date] {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  select {
+    color-scheme: light;
+    cursor: pointer;
+  }
+  select option,
+  select optgroup {
+    background-color: #FFFDD0;
+    color: #1a1208;
+    font-weight: 600;
+  }
+  select:focus,
+  input[type=text]:focus,
+  input[type=password]:focus,
+  input[type=date]:focus,
+  input[type=number]:focus,
+  textarea:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--golden);
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--muted);
+    font-weight: 600;
+    opacity: 0.8;
+  }
+  input.invalid, select.invalid {
+    border-color: var(--crimson) !important;
+    background-color: var(--invalid-bg) !important;
+    color: var(--ink) !important;
+  }
+  select.invalid option {
+    background-color: #FFFDD0;
+    color: #1a1208;
+  }
+  input[type=checkbox] {
+    accent-color: var(--crimson);
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+  }
+
+  /* Retro Buttons matching main.css */
+  button {
+    font-family: var(--font-ui);
+    background: var(--paper);
+    color: var(--ink);
+    border: 3px solid var(--ink);
+    border-radius: 12px;
+    padding: 7px 13px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: var(--shadow-retro-sm);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+  }
+  button:hover:not(:disabled) {
+    transform: translate(1.5px, 1.5px);
+    box-shadow: none;
+  }
+  button:active:not(:disabled) {
+    transform: translate(2px, 2px) scale(0.98);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  button.primary {
+    background: var(--golden);
+    color: var(--crimson);
+    border-color: var(--ink);
+    font-weight: 900;
+  }
+  button.primary:hover:not(:disabled) { background: var(--goldenrod); }
+  button.ok {
+    background: var(--emerald);
+    color: var(--cream);
+    border-color: var(--ink);
+    font-weight: 900;
+  }
+  button.ok:hover:not(:disabled) { background: var(--emerald-dark); }
+  button.warn {
+    background: var(--less-golden);
+    color: var(--crimson);
+    border-color: var(--ink);
+    font-weight: 900;
+  }
+  button.warn:hover:not(:disabled) { background: var(--golden); }
+  button.danger {
+    background: var(--crimson);
+    color: var(--cream);
+    border-color: var(--ink);
+    font-weight: 800;
+  }
+  button.danger:hover:not(:disabled) { background: var(--crimson-dark); }
+  button.sm { padding: 5px 10px; font-size: 12px; border-width: 2px; border-radius: 10px; }
+
+  /* Camera Viewport */
+  .viewport {
+    position: relative;
+    background: #121212;
+    border: 4px solid var(--ink);
+    border-radius: 16px;
+    overflow: hidden;
+    height: 310px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--shadow-retro-sm);
+  }
+  #video {
+    max-width: 100%;
+    max-height: 100%;
+    display: block;
+    transition: transform 0.15s ease;
+  }
+  #video.sideways {
+    max-width: 300px;
+    max-height: 300px;
+  }
+  .guide {
+    position: absolute;
+    inset: 14px;
+    border: 2.5px dashed rgba(250, 178, 20, 0.72);
+    border-radius: 10px;
+    pointer-events: none;
+  }
 
   .dropzone {
-    margin-top: 10px; border: 2px dashed #3b4661; border-radius: 10px; padding: 10px;
-    text-align: center; font-size: 12px; color: var(--muted); cursor: pointer;
+    margin-top: 10px;
+    background: rgba(250, 178, 20, 0.14);
+    border: 3px dashed var(--crimson);
+    border-radius: 14px;
+    padding: 12px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--crimson);
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
-  .dropzone.dragover { border-color: var(--accent); color: var(--accent); background: rgba(250,204,21,0.06); }
+  .dropzone:hover,
+  .dropzone.dragover {
+    border-color: var(--ink);
+    color: var(--ink);
+    background: var(--less-golden);
+  }
 
-  .queue-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 300px; overflow-y: auto; }
+  /* Receipt Queue */
+  .queue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+    max-height: 320px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
   .q-item {
-    display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px;
-    background: var(--card2); border: 1px solid var(--border); cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 14px;
+    background: var(--paper);
+    border: 2.5px solid var(--ink);
+    cursor: pointer;
+    transition: background-color 0.12s ease, box-shadow 0.12s ease;
   }
-  .q-item.active { border-color: var(--accent); background: #1d2334; }
-  .q-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #000; }
+  .q-item:hover { background: #fff4c2; }
+  .q-item.active {
+    border-width: 3px;
+    background: var(--less-golden);
+    box-shadow: var(--shadow-retro-sm);
+  }
+  .q-thumb {
+    width: 46px;
+    height: 46px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 2px solid var(--ink);
+    background: #121212;
+    flex-shrink: 0;
+  }
   .q-meta { flex: 1; min-width: 0; font-size: 12px; }
-  .q-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-  .tag.matched { background: rgba(34,197,94,0.18); color: #86efac; }
-  .tag.suggested { background: rgba(245,158,11,0.2); color: #fcd34d; }
-  .tag.candidate { background: rgba(239,68,68,0.2); color: #fca5a5; }
-  .tag.info { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+  .q-title {
+    font-weight: 800;
+    color: var(--crimson);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 3px;
+  }
 
-  .review-grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
+  /* Chips / Tags */
+  .tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 800;
+    border: 2px solid var(--ink);
+    letter-spacing: 0.2px;
+  }
+  .tag.matched { background: var(--emerald); color: var(--cream); }
+  .tag.suggested { background: var(--golden); color: var(--crimson); }
+  .tag.candidate { background: var(--crimson); color: var(--cream); }
+  .tag.info {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: none;
+  }
+
+  /* Review Area */
+  .review-grid { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
   @media (max-width: 1440px) { .review-grid { grid-template-columns: 1fr; } }
 
-  .photo-pane { background: #0b0e14; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
-  .photo-pane img { max-width: 100%; max-height: 520px; border-radius: 6px; cursor: zoom-in; }
-  .photo-pane img.zoomed { max-height: none; width: 100%; cursor: zoom-out; }
+  .photo-pane {
+    background: var(--paper);
+    border: 3px solid var(--ink);
+    border-radius: 16px;
+    padding: 12px;
+    text-align: center;
+    box-shadow: var(--shadow-retro-sm);
+    overflow: hidden;
+  }
+  .photo-frame {
+    background: #141414;
+    border: 2px solid var(--ink);
+    border-radius: 10px;
+    padding: 6px;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+  }
+  .photo-pane img {
+    display: block;
+    max-width: 100%;
+    max-height: 460px;
+    width: auto;
+    height: auto;
+    border-radius: 6px;
+    cursor: zoom-in;
+    object-fit: contain;
+  }
+  .photo-pane img.zoomed {
+    max-height: none;
+    max-width: none;
+    width: 100%;
+    cursor: zoom-out;
+  }
 
-  .banner { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
-  .banner.ok { background: rgba(34,197,94,0.15); border: 1px solid var(--ok); color: #bbf7d0; }
-  .banner.warn { background: rgba(245,158,11,0.15); border: 1px solid var(--warn); color: #fde68a; }
-  .banner.err { background: rgba(239,68,68,0.16); border: 1px solid var(--err); color: #fecaca; }
+  /* Banners matching PurchasesView.vue */
+  .banner {
+    padding: 11px 14px;
+    border-radius: 14px;
+    border: 3px solid var(--ink);
+    box-shadow: var(--shadow-retro-sm);
+    font-size: 13px;
+    font-weight: 800;
+    margin-bottom: 12px;
+  }
+  .banner.ok { background: var(--emerald); color: var(--cream); }
+  .banner.warn { background: var(--less-golden); color: var(--ink); }
+  .banner.err { background: var(--crimson); color: var(--cream); }
+
+  .empty-state {
+    padding: 36px 24px;
+    text-align: center;
+    background: rgba(239, 190, 120, 0.35);
+    border: 3px dashed var(--crimson);
+    border-radius: 16px;
+    color: var(--crimson);
+    font-weight: 700;
+    font-size: 14px;
+  }
 
   .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 10px; }
-  .field label { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+  .field label {
+    display: block;
+    font-size: 12px;
+    color: var(--crimson);
+    font-weight: 800;
+    margin-bottom: 4px;
+  }
   .field select, .field input { width: 100%; }
 
-  .items-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
-  .items-table th, .items-table td { padding: 6px 5px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  .items-table th { text-align: left; color: var(--accent); font-size: 11px; text-transform: uppercase; }
-  .items-table input, .items-table select { width: 100%; padding: 5px 6px; font-size: 12px; }
-  .raw-ocr { font-size: 11px; color: var(--muted); margin-bottom: 3px; word-break: break-word; }
+  /* Ledger Items Table */
+  .table-wrap {
+    overflow-x: auto;
+    margin-top: 8px;
+    border: 3px solid var(--ink);
+    border-radius: 14px;
+    background: var(--paper);
+  }
+  .items-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .items-table th, .items-table td {
+    padding: 8px 6px;
+    border-bottom: 2px solid rgba(26, 18, 8, 0.14);
+    vertical-align: top;
+  }
+  .items-table tbody tr:last-child td { border-bottom: none; }
+  .items-table tbody tr:hover { background: rgba(250, 178, 20, 0.12); }
+  .items-table th {
+    text-align: left;
+    background: rgba(250, 178, 20, 0.28);
+    border-bottom: 3px solid var(--ink);
+    color: var(--crimson);
+    font-size: 11px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .items-table input, .items-table select {
+    width: 100%;
+    padding: 5px 7px;
+    font-size: 12px;
+    border-width: 2px;
+    border-radius: 9px;
+  }
+  .raw-ocr { font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+  .mem-hint { font-size: 10px; font-weight: 800; color: var(--emerald); margin-top: 2px; }
+  .row-sub { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); white-space: nowrap; text-align: right; }
 
+  /* Summary Ledger Box */
   .summary-box {
-    margin-top: 12px; padding: 12px; border-radius: 12px; background: #131826; border: 2px solid var(--border);
-    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    margin-top: 14px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--paper);
+    border: 4px solid var(--ink);
+    box-shadow: var(--shadow-retro-sm);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
   }
-  .summary-total { font-size: 22px; font-weight: 900; color: var(--accent); }
-  .blockers { margin: 8px 0 0 0; padding-left: 18px; color: #fca5a5; font-size: 12px; }
+  .summary-label { font-size: 12px; font-weight: 800; color: var(--muted); }
+  .summary-total {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--crimson);
+    line-height: 1.2;
+  }
+  .iva-line {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--emerald);
+    margin-top: 3px;
+  }
+  .diff-row {
+    display: none;
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: var(--less-golden);
+    border: 2px solid var(--ink);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .blockers {
+    margin: 8px 0 0 0;
+    padding-left: 18px;
+    color: var(--crimson);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .blockers li { margin-bottom: 2px; }
 
+  /* Modals matching PurchasesView.vue */
   dialog {
-    background: var(--card); color: var(--text); border: 2px solid var(--accent);
-    border-radius: 14px; padding: 18px; width: min(480px, 94vw);
+    background: var(--cream);
+    color: var(--ink);
+    border: 6px solid var(--golden);
+    border-radius: 24px;
+    padding: 22px;
+    width: min(500px, 94vw);
+    box-shadow: var(--shadow-retro-lg);
   }
-  dialog::backdrop { background: rgba(0,0,0,0.7); }
-  dialog h3 { margin: 0 0 12px 0; color: var(--accent); }
-  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+  dialog h3 {
+    margin: 0 0 10px 0;
+    padding-bottom: 8px;
+    border-bottom: 3px solid var(--ink);
+    color: var(--crimson);
+    font-size: 19px;
+    font-weight: 900;
+    text-transform: uppercase;
+  }
+  .modal-err { color: var(--crimson); font-size: 12px; font-weight: 800; margin-top: 8px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
+  /* Login-First Gate matching LoginView.vue */
   .login-gate {
-    min-height: 100vh; display: flex; align-items: center; justify-content: center;
-    padding: 24px; background: radial-gradient(circle at top, #182035 0%, var(--bg) 65%);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--emerald);
+  }
+  .login-logo-wrap { margin-bottom: 20px; text-align: center; }
+  .login-logo {
+    width: 128px;
+    height: 128px;
+    display: block;
+    margin: 0 auto;
+    object-fit: contain;
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
   }
   .login-card {
-    width: min(420px, 94vw); background: var(--card); border: 1px solid var(--border);
-    border-radius: 18px; padding: 28px 26px; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    width: min(440px, 94vw);
+    background: var(--cream);
+    color: var(--ink);
+    border: 6px solid var(--golden);
+    border-radius: 24px;
+    padding: 28px 26px;
+    box-shadow: var(--shadow-retro-lg);
     text-align: center;
   }
-  .login-logo {
-    width: 104px; height: 104px; margin: 0 auto 12px auto; display: block;
-    filter: drop-shadow(0 8px 18px rgba(0,0,0,0.45));
+  .login-card h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 900;
+    color: var(--crimson);
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
   }
-  .login-card h1 { margin: 0; font-size: 20px; color: var(--accent); }
-  .login-subtitle { margin: 6px 0 16px 0; font-size: 13px; color: var(--muted); }
-  .login-form { text-align: left; display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
-  .login-form .field input, .login-form .field select { width: 100%; padding: 9px 11px; font-size: 14px; }
-  .login-err { min-height: 18px; font-size: 12px; color: #fca5a5; text-align: left; }
+  .login-subtitle {
+    margin: 6px 0 16px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .login-form {
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 18px;
+  }
+  .login-form .field label { font-size: 14px; font-weight: 800; color: var(--crimson); margin-bottom: 6px; }
+  .login-form .field input,
+  .login-form .field select {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 14px;
+    border-width: 3px;
+    border-radius: 14px;
+  }
+  .login-msg {
+    display: none;
+    border: 3px solid var(--ink);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 800;
+    box-shadow: var(--shadow-retro-sm);
+  }
+  .login-msg.err { display: block; background: var(--crimson); color: var(--cream); }
+  .login-msg.info { display: block; background: var(--less-golden); color: var(--ink); }
+  .login-submit {
+    padding: 13px 18px;
+    font-size: 16px;
+    border-width: 4px;
+    border-radius: 16px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-top: 4px;
+  }
+  .login-footer {
+    margin-top: 22px;
+    color: rgba(255, 253, 208, 0.8);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
 </style>
 </head>
 <body>
 
-<!-- LOGIN-FIRST GATE (shown whenever unauthenticated) -->
+<!-- LOGIN-FIRST GATE (shown whenever unauthenticated, matching Ayurami LoginView) -->
 <section id="loginGate" class="login-gate">
-  <div class="login-card">
+  <div class="login-logo-wrap">
     <img class="login-logo" src="/favicon.png" alt="Ayurami Receipt Scanner" />
-    <h1>Ayurami — Escáner IA de Compras</h1>
-    <p class="login-subtitle">Inicia sesión para cargar tu catálogo y activar el escáner de cámara.</p>
+  </div>
+
+  <div class="login-card">
+    <h1>Acceso al Escáner</h1>
+    <p class="login-subtitle">Inicia sesión para cargar tu catálogo y activar el escáner IA de compras.</p>
 
     <div style="display:flex; justify-content:center;">
       <span class="pill"><span id="loginOllamaDot" class="dot"></span><span id="loginOllamaLabel">Verificando Ollama...</span></span>
@@ -170,35 +706,37 @@
       </div>
       <div class="field">
         <label for="loginUser">Usuario</label>
-        <input id="loginUser" type="text" placeholder="Usuario admin" value="admin" autocomplete="username" required />
+        <input id="loginUser" type="text" placeholder="ej. admin" value="admin" autocomplete="username" required />
       </div>
       <div class="field">
         <label for="loginPass">Contraseña</label>
-        <input id="loginPass" type="password" placeholder="Contraseña" autocomplete="current-password" required />
+        <input id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password" required />
       </div>
-      <div id="loginMsg" class="login-err"></div>
-      <button id="loginBtn" class="primary" type="submit" style="padding:11px 16px; font-size:15px;">
+      <div id="loginMsg" class="login-msg" role="alert"></div>
+      <button id="loginBtn" class="primary login-submit" type="submit">
         Iniciar Sesión
       </button>
     </form>
   </div>
+
+  <div class="login-footer">© 2026 Ayurami · Escáner IA de Compras</div>
 </section>
 
 <!-- AUTHENTICATED WORKSPACE (hidden until login succeeds) -->
 <div id="appShell" style="display:none;">
 <header>
   <div class="brand">
-    <img src="/favicon.png" alt="Ayurami Scanner" style="width:32px;height:32px;border-radius:6px;" />
+    <img src="/favicon.png" alt="Ayurami Scanner" />
     <div>
       <h1>Ayurami — Escáner IA de Compras</h1>
-      <div id="authMsg" style="font-size:11px; color:var(--muted);"></div>
+      <div id="authMsg" class="brand-sub"></div>
     </div>
   </div>
   <div class="pills">
     <span class="pill"><span id="ollamaDot" class="dot"></span><span id="ollamaLabel">Ollama...</span></span>
     <span class="pill"><span id="apiDot" class="dot"></span><span id="apiLabel">API: sin sesión</span></span>
-    <button id="refreshCatalogBtn" class="sm" type="button" disabled>↻ Actualizar Catálogo</button>
-    <button id="logoutBtn" class="sm" type="button">Cerrar Sesión</button>
+    <button id="refreshCatalogBtn" class="primary sm" type="button" disabled>↻ Actualizar Catálogo</button>
+    <button id="logoutBtn" class="sm" type="button">Salir</button>
   </div>
 </header>
 
@@ -206,18 +744,18 @@
   <!-- LEFT: CAMERA & QUEUE -->
   <section class="card">
     <h2>
-      <span>1. Captura &amp; Cola de Recibos</span>
+      <span>1. Captura y Cola de Recibos</span>
       <span id="queueCounter" class="tag info">0 en cola</span>
     </h2>
 
     <div class="controls">
-      <select id="cameraSelect" title="Cámara" style="flex:1;"></select>
+      <select id="cameraSelect" title="Cámara" style="flex:1; min-width:140px;"></select>
       <select id="resSelect" title="Resolución">
         <option value="3840x2160">4K</option>
         <option value="1920x1080" selected>1080p</option>
         <option value="1280x720">720p</option>
       </select>
-      <button id="rotateCamBtn" type="button" title="Rotación de captura">↻ <span id="rotLabel">270°</span></button>
+      <button id="rotateCamBtn" class="sm" type="button" title="Rotación de captura">↻ <span id="rotLabel" class="mono">270°</span></button>
     </div>
 
     <div class="viewport">
@@ -225,11 +763,11 @@
       <div class="guide"></div>
     </div>
 
-    <div class="controls" style="margin-top:10px; justify-content:space-between;">
-      <label style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer;">
-        <input id="contrastChk" type="checkbox" /> Alto Contraste (calco / lápiz)
+    <div class="controls" style="margin-top:12px; justify-content:space-between;">
+      <label style="font-size:12px; font-weight:700; color:var(--ink); display:flex; align-items:center; gap:6px; cursor:pointer;">
+        <input id="contrastChk" type="checkbox" /> Alto contraste (calco / lápiz)
       </label>
-      <div style="display:flex; gap:6px;">
+      <div style="display:flex; gap:8px;">
         <button id="snapQueueBtn" type="button">+ A la Cola</button>
         <button id="snapNowBtn" class="primary" type="button">📸 Capturar y Leer</button>
       </div>
@@ -240,11 +778,11 @@
       <input id="fileInput" type="file" accept="image/*" multiple style="display:none;" />
     </div>
 
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:6px; flex-wrap:wrap;">
-      <strong style="font-size:13px;">Cola de Recibos</strong>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; gap:8px; flex-wrap:wrap;">
+      <strong style="font-size:14px; font-weight:900; color:var(--crimson);">Cola de Recibos</strong>
       <div style="display:flex; gap:6px;">
         <button id="clearDoneBtn" class="sm" type="button" title="Quitar recibos ya registrados" disabled>🧹 Limpiar Registradas</button>
-        <button id="scanAllBtn" class="sm" type="button">▶ Leer Pendientes</button>
+        <button id="scanAllBtn" class="ok sm" type="button">▶ Leer Pendientes</button>
       </div>
     </div>
     <div id="queueList" class="queue-list"></div>
@@ -262,8 +800,8 @@
       <button id="openNextPendingBtn" class="primary sm" type="button" style="display:none;">Abrir siguiente pendiente →</button>
     </div>
 
-    <div id="emptyState" style="padding:36px; text-align:center; color:var(--muted);">
-      Captura una factura con tu cámara o sube una foto para extraer proveedor, productos y totales automáticamente.
+    <div id="emptyState" class="empty-state">
+      Captura una factura con tu cámara o sube una foto para extraer proveedor, productos, IVA y totales automáticamente.
     </div>
 
     <div id="reviewArea" style="display:none;">
@@ -275,99 +813,103 @@
       <div class="review-grid">
         <!-- Zoomable receipt image + quick re-scan tools -->
         <div class="photo-pane">
-          <img id="reviewPhoto" alt="Recibo capturado" title="Clic para hacer zoom" />
+          <div class="photo-frame">
+            <img id="reviewPhoto" alt="Recibo capturado" title="Clic para hacer zoom" />
+          </div>
           <div class="controls" style="margin-top:10px; justify-content:center;">
             <button id="rescanLeftBtn" class="sm" type="button">↺ -90° Re-leer</button>
             <button id="rescanRightBtn" class="sm" type="button">↻ +90° Re-leer</button>
-            <button id="rescanContrastBtn" class="sm" type="button">◐ Re-leer Contraste</button>
+            <button id="rescanContrastBtn" class="sm" type="button">◐ Contraste</button>
           </div>
-          <div id="rawHeaderHint" style="font-size:11px; color:var(--muted); margin-top:6px; text-align:left;"></div>
+          <div id="rawHeaderHint" class="mono" style="font-size:11px; color:var(--muted); margin-top:6px; text-align:left; word-break:break-word;"></div>
         </div>
 
         <!-- Editable Purchase Form -->
         <div>
           <div class="form-row">
             <div class="field" style="grid-column: span 2;">
-              <label>
+              <label for="supplierSelect">
                 Proveedor
                 <span id="supStatusTag" class="tag" style="margin-left:6px;"></span>
               </label>
-              <div style="display:flex; gap:6px;">
+              <div style="display:flex; gap:8px;">
                 <select id="supplierSelect" style="flex:1;"></select>
                 <button id="createSupplierBtn" class="warn sm" type="button">+ Nuevo Proveedor</button>
               </div>
-              <div id="supReason" style="font-size:11px; color:var(--muted); margin-top:3px;"></div>
+              <div id="supReason" style="font-size:11px; color:var(--muted); font-weight:600; margin-top:4px;"></div>
             </div>
           </div>
 
           <div class="form-row">
             <div class="field">
-              <label>Fecha de Compra</label>
+              <label for="purchaseDate">Fecha de Compra</label>
               <input id="purchaseDate" type="date" />
             </div>
             <div class="field">
-              <label>Nº Factura / Remisión</label>
+              <label for="invoiceNumber">Nº Factura / Remisión</label>
               <input id="invoiceNumber" type="text" placeholder="Ej: FEP 182815" />
             </div>
             <div class="field">
-              <label>Total Leído en Recibo (COP)</label>
+              <label for="declaredTotal">Total Leído en Recibo (COP)</label>
               <input id="declaredTotal" type="number" step="1" min="0" />
             </div>
           </div>
 
           <div class="form-row">
             <div class="field">
-              <label>IVA Total (COP)</label>
+              <label for="taxAmount">IVA Total (COP)</label>
               <input id="taxAmount" type="number" step="1" min="0" value="0" />
             </div>
             <div class="field" style="display:flex; align-items:flex-end;">
-              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; text-transform:none; color:var(--text);">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--ink); font-weight:700; margin-bottom:8px;">
                 <input id="taxIncludedChk" type="checkbox" checked style="width:auto;" /> Precios de líneas ya incluyen IVA
               </label>
             </div>
           </div>
 
-          <div class="field" style="margin-bottom:10px;">
-            <label>Notas / Observaciones</label>
+          <div class="field" style="margin-bottom:12px;">
+            <label for="purchaseNotes">Notas / Observaciones</label>
             <input id="purchaseNotes" type="text" placeholder="Observaciones opcionales" />
           </div>
 
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
-            <strong style="font-size:13px;">Líneas de Productos</strong>
-            <button id="addLineBtn" class="sm" type="button">+ Agregar Línea Manual</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+            <strong style="font-size:14px; font-weight:900; color:var(--crimson);">Líneas de Productos</strong>
+            <button id="addLineBtn" class="warn sm" type="button">+ Agregar Línea Manual</button>
           </div>
 
-          <table class="items-table">
-            <thead>
-              <tr>
-                <th style="width:30%;">Producto (BD / Candidato)</th>
-                <th style="width:13%;">Unidad</th>
-                <th style="width:10%;">Cant.</th>
-                <th style="width:14%;">Costo Unit. ($)</th>
-                <th style="width:9%;">IVA %</th>
-                <th style="width:9%;">Factor</th>
-                <th style="width:11%;">Subtotal</th>
-                <th style="width:4%;"></th>
-              </tr>
-            </thead>
-            <tbody id="itemsBody"></tbody>
-          </table>
+          <div class="table-wrap">
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th style="width:30%;">Producto (BD / Candidato)</th>
+                  <th style="width:14%;">Unidad</th>
+                  <th style="width:10%;">Cant.</th>
+                  <th style="width:14%;">Costo Unit. ($)</th>
+                  <th style="width:9%;">IVA %</th>
+                  <th style="width:9%;">Factor</th>
+                  <th style="width:10%; text-align:right;">Subtotal</th>
+                  <th style="width:4%;"></th>
+                </tr>
+              </thead>
+              <tbody id="itemsBody"></tbody>
+            </table>
+          </div>
 
           <div class="summary-box">
-            <div>
-              <div style="font-size:12px; color:var(--muted);">Total Calculado (IVA incluido en PMP):</div>
+            <div style="flex:1; min-width:240px;">
+              <div class="summary-label">Total Calculado (IVA incluido en PMP):</div>
               <div id="computedTotalLabel" class="summary-total">$ 0</div>
-              <div id="ivaSummaryLine" style="font-size:12px; color:#7dd3fc; margin-top:2px;">IVA registrado: $ 0</div>
-              <div id="diffRow" style="display:none; margin-top:6px; font-size:12px; color:#fcd34d;">
-                <label style="cursor:pointer;">
-                  <input id="ackMismatchChk" type="checkbox" />
+              <div id="ivaSummaryLine" class="iva-line">IVA registrado: $ 0</div>
+              <div id="diffRow" class="diff-row">
+                <label style="cursor:pointer; display:flex; align-items:flex-start; gap:7px;">
+                  <input id="ackMismatchChk" type="checkbox" style="margin-top:2px;" />
                   <span id="diffText"></span>
                 </label>
               </div>
               <ul id="blockersList" class="blockers"></ul>
             </div>
             <div>
-              <button id="submitPurchaseBtn" class="ok" type="button" style="padding:12px 20px; font-size:15px;" disabled>
+              <button id="submitPurchaseBtn" class="ok" type="button" style="padding:13px 22px; font-size:15px; border-width:4px; border-radius:16px;" disabled>
                 ✅ Registrar Compra en Ayurami
               </button>
             </div>
@@ -382,32 +924,32 @@
 <!-- Modal: Confirm New Supplier Candidate -->
 <dialog id="supplierModal">
   <h3>Confirmar Nuevo Proveedor</h3>
-  <p style="font-size:12px; color:var(--muted); margin-top:0;">
+  <p style="font-size:13px; color:var(--muted); font-weight:600; margin-top:0;">
     Este proveedor no fue encontrado en la base de datos. Revisa los datos antes de crearlo en Ayurami.
   </p>
-  <div class="field" style="margin-bottom:8px;">
-    <label>Razón Social / Nombre *</label>
+  <div class="field" style="margin-bottom:10px;">
+    <label for="newSupName">Razón Social / Nombre *</label>
     <input id="newSupName" type="text" required />
   </div>
   <div class="form-row">
     <div class="field">
-      <label>NIT / Cédula (opcional)</label>
+      <label for="newSupTax">NIT / Cédula (opcional)</label>
       <input id="newSupTax" type="text" />
     </div>
     <div class="field">
-      <label>Teléfono *</label>
+      <label for="newSupPhone">Teléfono *</label>
       <input id="newSupPhone" type="text" required />
     </div>
   </div>
-  <div class="field" style="margin-bottom:8px;">
-    <label>Nombre de Contacto (opcional)</label>
+  <div class="field" style="margin-bottom:10px;">
+    <label for="newSupContact">Nombre de Contacto (opcional)</label>
     <input id="newSupContact" type="text" />
   </div>
   <div class="field">
-    <label>Descripción / Productos que vende (opcional)</label>
+    <label for="newSupDesc">Descripción / Productos que vende (opcional)</label>
     <input id="newSupDesc" type="text" />
   </div>
-  <div id="newSupErr" style="color:#fca5a5; font-size:12px; margin-top:8px;"></div>
+  <div id="newSupErr" class="modal-err"></div>
   <div class="modal-actions">
     <button id="cancelSupModal" type="button">Cancelar</button>
     <button id="confirmSupModal" class="primary" type="button">Crear Proveedor</button>
@@ -417,35 +959,35 @@
 <!-- Modal: Confirm New Product Candidate -->
 <dialog id="productModal">
   <h3>Confirmar Nuevo Producto</h3>
-  <p style="font-size:12px; color:var(--muted); margin-top:0;">
+  <p style="font-size:13px; color:var(--muted); font-weight:600; margin-top:0;">
     Este producto no existe en el catálogo. Confirma categoría, unidad base y precio de venta para crearlo.
   </p>
-  <div class="field" style="margin-bottom:8px;">
-    <label>Nombre del Producto *</label>
+  <div class="field" style="margin-bottom:10px;">
+    <label for="newProdName">Nombre del Producto *</label>
     <input id="newProdName" type="text" required />
   </div>
   <div class="form-row">
     <div class="field">
-      <label>Categoría *</label>
+      <label for="newProdCat">Categoría *</label>
       <select id="newProdCat"></select>
     </div>
     <div class="field">
-      <label>Unidad Base *</label>
+      <label for="newProdUnit">Unidad Base *</label>
       <select id="newProdUnit"></select>
     </div>
   </div>
   <div class="form-row">
     <div class="field">
-      <label>Precio de Venta (COP, 0 si es insumo)</label>
+      <label for="newProdPrice">Precio de Venta (COP, 0 si es insumo)</label>
       <input id="newProdPrice" type="number" min="0" step="100" value="0" />
     </div>
     <div class="field" style="display:flex; align-items:flex-end;">
-      <label style="display:flex; align-items:center; gap:6px; cursor:pointer; text-transform:none;">
-        <input id="newProdForSale" type="checkbox" /> Disponible para venta en POS
+      <label style="display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--ink); font-weight:700; margin-bottom:8px;">
+        <input id="newProdForSale" type="checkbox" style="width:auto;" /> Disponible para venta en POS
       </label>
     </div>
   </div>
-  <div id="newProdErr" style="color:#fca5a5; font-size:12px; margin-top:8px;"></div>
+  <div id="newProdErr" class="modal-err"></div>
   <div class="modal-actions">
     <button id="cancelProdModal" type="button">Cancelar</button>
     <button id="confirmProdModal" class="primary" type="button">Crear Producto</button>
@@ -467,6 +1009,12 @@ const state = {
 
 const $ = id => document.getElementById(id);
 const fmtCOP = n => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(n) || 0);
+
+function setLoginMsg(text, kind) {
+  const el = $('loginMsg');
+  el.textContent = text || '';
+  el.className = 'login-msg' + (text ? (' ' + (kind || 'err')) : '');
+}
 
 // --- Health & Auth ---
 function updateOllamaBadge(ok, text) {
@@ -506,14 +1054,14 @@ function applyAuthState(auth, expiredMsg) {
   if (state.auth.baseUrl) $('targetSelect').value = state.auth.baseUrl;
 
   if (authed) {
-    $('loginMsg').textContent = '';
+    setLoginMsg('', '');
     if (!wasAuthed || !state.stream) {
       startCamera();
     }
   } else {
     stopCamera();
     state.catalog = { suppliers: [], products: [], unitsOfMeasure: [], categories: [], purchases: [] };
-    if (expiredMsg) $('loginMsg').textContent = expiredMsg;
+    if (expiredMsg) setLoginMsg(expiredMsg, 'err');
     setTimeout(() => $('loginPass').focus(), 50);
   }
 }
@@ -533,8 +1081,7 @@ async function refreshCatalog() {
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
   $('loginBtn').disabled = true;
-  $('loginMsg').style.color = 'var(--muted)';
-  $('loginMsg').textContent = 'Autenticando...';
+  setLoginMsg('Autenticando...', 'info');
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -548,15 +1095,13 @@ $('loginForm').addEventListener('submit', async e => {
     $('loginPass').value = '';
     const data = await res.json();
     if (!res.ok) {
-      $('loginMsg').style.color = '#fca5a5';
-      $('loginMsg').textContent = 'Error: ' + (data.error || 'credenciales inválidas');
+      setLoginMsg('Error: ' + (data.error || 'credenciales inválidas'), 'err');
       return;
     }
     applyAuthState(data);
     await refreshCatalog();
   } catch (err) {
-    $('loginMsg').style.color = '#fca5a5';
-    $('loginMsg').textContent = 'Error de conexión: ' + err.message;
+    setLoginMsg('Error de conexión: ' + err.message, 'err');
   } finally {
     $('loginBtn').disabled = false;
   }
@@ -580,7 +1125,9 @@ function stopCamera() {
 
 function updateCamRotationUI() {
   $('rotLabel').textContent = state.rotationDeg + '°';
-  $('video').style.transform = state.rotationDeg ? `rotate(${state.rotationDeg}deg)` : 'none';
+  const v = $('video');
+  v.classList.toggle('sideways', state.rotationDeg === 90 || state.rotationDeg === 270);
+  v.style.transform = state.rotationDeg ? `rotate(${state.rotationDeg}deg)` : 'none';
   localStorage.setItem('ayurami_cam_rot', String(state.rotationDeg));
 }
 
@@ -632,6 +1179,51 @@ function captureCameraBlob() {
   });
 }
 
+// --- Upright Rotated Preview Helper (prevents CSS transform overflow) ---
+function revokeItemUrls(item) {
+  if (item.url) URL.revokeObjectURL(item.url);
+  if (item.previewUrls) {
+    Object.values(item.previewUrls).forEach(u => URL.revokeObjectURL(u));
+    item.previewUrls = {};
+  }
+}
+
+function renderReviewPhoto(item) {
+  const img = $('reviewPhoto');
+  img.classList.remove('zoomed');
+  const deg = ((Number(item.rotateDeg) || 0) % 360 + 360) % 360;
+  if (deg === 0) {
+    img.src = item.url;
+    return;
+  }
+  if (!item.previewUrls) item.previewUrls = {};
+  if (item.previewUrls[deg]) {
+    img.src = item.previewUrls[deg];
+    return;
+  }
+
+  const srcImg = new Image();
+  srcImg.onload = () => {
+    const swap = deg === 90 || deg === 270;
+    const c = document.createElement('canvas');
+    c.width = swap ? srcImg.naturalHeight : srcImg.naturalWidth;
+    c.height = swap ? srcImg.naturalWidth : srcImg.naturalHeight;
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.drawImage(srcImg, -srcImg.naturalWidth / 2, -srcImg.naturalHeight / 2);
+    c.toBlob(b => {
+      if (!b) return;
+      const rotUrl = URL.createObjectURL(b);
+      item.previewUrls[deg] = rotUrl;
+      if (state.activeId === item.id && (((Number(item.rotateDeg) || 0) % 360 + 360) % 360) === deg) {
+        $('reviewPhoto').src = rotUrl;
+      }
+    }, 'image/jpeg', 0.9);
+  };
+  srcImg.src = item.url;
+}
+
 // --- Queue Management ---
 function enqueueBlob(blob, label, rotateDeg, highContrast) {
   const item = {
@@ -639,6 +1231,7 @@ function enqueueBlob(blob, label, rotateDeg, highContrast) {
     label: label || `Recibo #${state.queue.length + 1}`,
     blob,
     url: URL.createObjectURL(blob),
+    previewUrls: {},
     rotateDeg: rotateDeg ?? state.rotationDeg,
     highContrast: !!highContrast,
     status: 'queued', // queued | scanning | ready | registered | error
@@ -661,7 +1254,7 @@ function removeQueueItem(id) {
   if (idx === -1) return;
   const target = state.queue[idx];
   if (target.status === 'scanning') return;
-  if (target.url) URL.revokeObjectURL(target.url);
+  revokeItemUrls(target);
   state.queue.splice(idx, 1);
   if (state.activeId === id) {
     state.activeId = null;
@@ -674,7 +1267,7 @@ function clearRegisteredItems() {
   const remaining = [];
   for (const item of state.queue) {
     if (item.status === 'registered') {
-      if (item.url) URL.revokeObjectURL(item.url);
+      revokeItemUrls(item);
       if (state.activeId === item.id) state.activeId = null;
     } else {
       remaining.push(item);
@@ -848,8 +1441,7 @@ function renderActiveReview() {
   $('postSubmitBanner').style.display = 'none';
   $('emptyState').style.display = 'none';
   $('reviewArea').style.display = 'block';
-  $('reviewPhoto').src = item.url;
-  $('reviewPhoto').style.transform = item.rotateDeg ? `rotate(${item.rotateDeg}deg)` : 'none';
+  renderReviewPhoto(item);
 
   $('dupBanner').style.display = 'none';
   $('warnBanner').style.display = 'none';
@@ -943,7 +1535,7 @@ function renderItemsTable() {
     tr.innerHTML = `
       <td>
         <div class="raw-ocr">${escapeHtml(row.rawDescription || 'Línea manual')} ${statusTag}</div>
-        <div style="display:flex; gap:4px;">
+        <div style="display:flex; gap:5px;">
           <select class="row-prod ${row.productId <= 0 ? 'invalid' : ''}" data-idx="${idx}">${prodOptions}</select>
           <button type="button" class="warn sm row-new-prod" data-idx="${idx}" title="Crear producto nuevo">+</button>
         </div>
@@ -960,10 +1552,10 @@ function renderItemsTable() {
       </td>
       <td>
         <input type="number" step="0.01" min="0.0001" class="row-conv ${row.conversionFactor <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.conversionFactor}" />
-        ${row.conversionFromMemory ? '<div style="font-size:10px;color:#86efac;">memoria</div>' : ''}
+        ${row.conversionFromMemory ? '<div class="mem-hint">memoria</div>' : ''}
       </td>
-      <td class="row-sub" style="font-weight:700; white-space:nowrap;">${fmtCOP(row.quantityPurchased * row.unitCost)}</td>
-      <td><button type="button" class="danger sm row-del" data-idx="${idx}">✕</button></td>
+      <td class="row-sub">${fmtCOP(row.quantityPurchased * row.unitCost)}</td>
+      <td><button type="button" class="danger sm row-del" data-idx="${idx}" title="Eliminar línea">✕</button></td>
     `;
     tbody.appendChild(tr);
   });
