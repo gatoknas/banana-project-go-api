@@ -594,3 +594,70 @@ func TestServerBackfillHistoryAndSynonyms(t *testing.T) {
 		})
 	}
 }
+
+func TestServerEmbedderIntegrationAndGracefulFallback(t *testing.T) {
+	tests := []struct {
+		name           string
+		embedder       Embedder
+		wantHealthPart string
+		wantStatus     int
+	}{
+		{
+			name:           "Healthy embedder reported in health and used on scan",
+			embedder:       &mockEmbedder{model: "bge-m3"},
+			wantHealthPart: `"embedModel":"bge-m3"`,
+			wantStatus:     http.StatusOK,
+		},
+		{
+			name:           "Failing embedder degrades gracefully to fuzzy-only on scan",
+			embedder:       &mockEmbedder{model: "bge-m3", err: errors.New("embed offline")},
+			wantHealthPart: `"embedModel":"bge-m3"`,
+			wantStatus:     http.StatusOK,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ext := &mockExtractor{
+				version: "0.40.22",
+				extractRes: ExtractedReceipt{
+					SupplierName:  "VERGREEN S.A.S.",
+					SupplierTaxID: "901246091-5",
+					PurchaseDate:  "2026-12-13",
+					DeclaredTotal: 14000,
+					Items:         []ExtractedItem{{RawDescription: "Bananas", Quantity: 4, RawUnit: "kg", UnitCost: 3500, LineTotal: 14000}},
+				},
+			}
+			api := &mockAyuramiClient{
+				status:  AuthStatus{Authenticated: true, BaseURL: "https://api.ayurami.com", Username: "admin"},
+				catalog: testCatalog(),
+			}
+			srv := newTestServer(t, ext, api)
+			cache, err := NewEmbeddingCache(filepath.Join(t.TempDir(), "emb.json"))
+			if err != nil {
+				t.Fatalf("NewEmbeddingCache() error = %v", err)
+			}
+			srv.SetEmbedder(tt.embedder, cache)
+
+			hRR := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(hRR, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+			if !strings.Contains(hRR.Body.String(), tt.wantHealthPart) {
+				t.Errorf("health body = %s, want %s", hRR.Body.String(), tt.wantHealthPart)
+			}
+
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			fw, _ := mw.CreateFormFile("image", "receipt.png")
+			_, _ = fw.Write(makeTestPNG(t, 12, 12))
+			_ = mw.Close()
+
+			scanReq := httptest.NewRequest(http.MethodPost, "/api/scan", &body)
+			scanReq.Header.Set("Content-Type", mw.FormDataContentType())
+			scanRR := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(scanRR, scanReq)
+			if scanRR.Code != tt.wantStatus {
+				t.Errorf("scan status = %d, want %d (body=%s)", scanRR.Code, tt.wantStatus, scanRR.Body.String())
+			}
+		})
+	}
+}

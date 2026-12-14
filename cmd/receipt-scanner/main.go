@@ -31,14 +31,16 @@ var embeddedUIHTML []byte
 var embeddedFaviconPNG []byte
 
 type config struct {
-	addr         string
-	ollamaURL    string
-	model        string
-	targetAPI    string
-	memoryPath   string
-	synonymsPath string
-	datasetDir   string
-	openApp      bool
+	addr           string
+	ollamaURL      string
+	model          string
+	embedModel     string
+	embedCachePath string
+	targetAPI      string
+	memoryPath     string
+	synonymsPath   string
+	datasetDir     string
+	openApp        bool
 }
 
 func parseConfig(args []string) (config, error) {
@@ -47,6 +49,8 @@ func parseConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.addr, "addr", "127.0.0.1:8095", "Local listen address (loopback recommended)")
 	fs.StringVar(&cfg.ollamaURL, "ollama", receiptscanner.DefaultOllamaURL, "Local Ollama server URL")
 	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name")
+	fs.StringVar(&cfg.embedModel, "embed-model", receiptscanner.DefaultEmbedModelName, "Local Ollama embedding model name ('none' disables semantic matching)")
+	fs.StringVar(&cfg.embedCachePath, "embed-cache", "", "Optional custom path for local catalog embedding cache JSON")
 	fs.StringVar(&cfg.targetAPI, "target", "https://api.ayurami.com", "Default target Ayurami API base URL")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Optional custom path for local alias/conversion memory JSON")
 	fs.StringVar(&cfg.synonymsPath, "synonyms", "", "Optional custom path for editable local synonyms JSON")
@@ -92,6 +96,18 @@ func main() {
 	srv.SetDataset(datasetStore)
 	srv.SetSynonyms(synStore)
 
+	embedCachePath := ""
+	if cfg.embedModel != "" && cfg.embedModel != "none" {
+		embedCache, err := receiptscanner.NewEmbeddingCache(cfg.embedCachePath)
+		if err != nil {
+			logger.Warn("failed to initialize catalog embedding cache; falling back to fuzzy-only", zap.Error(err))
+		} else {
+			embedder := receiptscanner.NewOllamaEmbedder(cfg.ollamaURL, cfg.embedModel, nil, logger)
+			srv.SetEmbedder(embedder, embedCache)
+			embedCachePath = embedCache.Path()
+		}
+	}
+
 	httpServer := &http.Server{
 		Addr:              cfg.addr,
 		Handler:           srv.Handler(),
@@ -103,6 +119,8 @@ func main() {
 		zap.String("url", url),
 		zap.String("ollama", cfg.ollamaURL),
 		zap.String("model", cfg.model),
+		zap.String("embed_model", cfg.embedModel),
+		zap.String("embed_cache", embedCachePath),
 		zap.String("default_target_api", cfg.targetAPI),
 		zap.String("memory_file", memStore.Path()),
 		zap.String("synonyms_file", synStore.Path()),

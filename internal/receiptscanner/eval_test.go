@@ -123,6 +123,21 @@ func TestEvaluateDataset(t *testing.T) {
 			wantLineExact:   1,
 		},
 		{
+			name:    "Skip-extract cold mode with semantic embedder records EmbedModel",
+			samples: []LoadedSample{makeSample("s1_emb", cleanRaw, cleanConfirmed, imgPath)},
+			cfg: EvalConfig{
+				SkipExtract: true,
+				MemoryMode:  EvalMemoryCold,
+				ModelName:   DefaultModelName,
+				Embedder:    &mockEmbedder{model: "bge-m3"},
+				NowFunc:     func() time.Time { return fixedNow },
+			},
+			wantTop1Correct: 2,
+			wantItemsTotal:  2,
+			wantSupCorrect:  1,
+			wantLineExact:   1,
+		},
+		{
 			name: "Online memory mode learns cryptic alias between receipts",
 			samples: []LoadedSample{
 				makeSample("s_alias_1", aliasRaw, aliasConfirmed, imgPath),
