@@ -661,3 +661,73 @@ func TestServerEmbedderIntegrationAndGracefulFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestServerRerankerIntegrationAndFallback(t *testing.T) {
+	tests := []struct {
+		name           string
+		reranker       Reranker
+		wantHealthPart string
+		wantScanPart   string
+	}{
+		{
+			name: "Healthy reranker resolves uncertain item and reports rerankModel",
+			reranker: &mockReranker{
+				model:     "qwen3-vl:4b-instruct",
+				decisions: []RerankDecision{{LineNo: 1, Choice: "1", Confidence: 0.91}},
+			},
+			wantHealthPart: `"rerankModel":"qwen3-vl:4b-instruct"`,
+			wantScanPart:   `"productMatchSource":"reranker"`,
+		},
+		{
+			name:           "Failing reranker falls back cleanly without breaking scan",
+			reranker:       &mockReranker{model: "qwen3-vl:4b-instruct", err: errors.New("timeout")},
+			wantHealthPart: `"rerankModel":"qwen3-vl:4b-instruct"`,
+			wantScanPart:   `"match":`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ext := &mockExtractor{
+				version: "0.40.22",
+				extractRes: ExtractedReceipt{
+					SupplierName:  "VERGREEN S.A.S.",
+					SupplierTaxID: "901246091-5",
+					PurchaseDate:  "2026-12-13",
+					DeclaredTotal: 14000,
+					// Ambiguous description ("Ban") stays uncertain (< matched) so reranker runs.
+					Items: []ExtractedItem{{RawDescription: "Ban fresco", Quantity: 4, RawUnit: "kg", UnitCost: 3500, LineTotal: 14000}},
+				},
+			}
+			api := &mockAyuramiClient{
+				status:  AuthStatus{Authenticated: true, BaseURL: "https://api.ayurami.com", Username: "admin"},
+				catalog: testCatalog(),
+			}
+			srv := newTestServer(t, ext, api)
+			srv.SetReranker(tt.reranker)
+
+			hRR := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(hRR, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+			if !strings.Contains(hRR.Body.String(), tt.wantHealthPart) {
+				t.Errorf("health body = %s, want %s", hRR.Body.String(), tt.wantHealthPart)
+			}
+
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			fw, _ := mw.CreateFormFile("image", "receipt.png")
+			_, _ = fw.Write(makeTestPNG(t, 12, 12))
+			_ = mw.Close()
+
+			scanReq := httptest.NewRequest(http.MethodPost, "/api/scan", &body)
+			scanReq.Header.Set("Content-Type", mw.FormDataContentType())
+			scanRR := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(scanRR, scanReq)
+			if scanRR.Code != http.StatusOK {
+				t.Fatalf("scan status = %d, want 200 (body=%s)", scanRR.Code, scanRR.Body.String())
+			}
+			if !strings.Contains(scanRR.Body.String(), tt.wantScanPart) {
+				t.Errorf("scan body missing %q: %s", tt.wantScanPart, scanRR.Body.String())
+			}
+		})
+	}
+}

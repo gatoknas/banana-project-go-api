@@ -404,6 +404,20 @@
     font-weight: 700;
     text-transform: none;
   }
+  .src-chip {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 800;
+    border: 1.5px solid var(--ink);
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+  .src-mem { background: #d1fae5; color: #065f46; }
+  .src-sem { background: #dbeafe; color: #1e40af; }
+  .src-ai  { background: var(--golden); color: var(--crimson); }
+  .src-fuz { background: var(--paper); color: var(--muted); }
 
   /* Review Area */
   .review-grid { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
@@ -1354,6 +1368,8 @@ async function scanQueueItem(item) {
         productId: it.matchedProductId || 0,
         productStatus: it.productStatus || 'candidate',
         productConfidence: it.productConfidence || 0,
+        productMatchSource: it.productMatchSource || '',
+        productMatchReason: it.productMatchReason || '',
         purchaseUnitId: it.matchedUnitId || (state.catalog.unitsOfMeasure[0]?.id || 1),
         quantityPurchased: it.quantity || 0,
         unitCost: it.unitCost || 0,
@@ -1583,6 +1599,19 @@ function updateRowMathUI(tr, row) {
   }
 }
 
+function renderMatchSourceChip(row) {
+  const map = {
+    memory: { label: 'Memoria', cls: 'src-mem' },
+    semantic: { label: 'Semántico', cls: 'src-sem' },
+    reranker: { label: 'IA re-ranker', cls: 'src-ai' },
+    fuzzy: { label: 'Similitud', cls: 'src-fuz' },
+  };
+  const info = map[row.productMatchSource];
+  if (!info) return '';
+  const title = row.productMatchReason ? ` title="${escapeHtml(row.productMatchReason)}"` : '';
+  return `<span class="src-chip ${info.cls}"${title}>${info.label}</span>`;
+}
+
 function renderItemsTable() {
   const item = activeItem();
   if (!item || !item.draft) return;
@@ -1603,6 +1632,7 @@ function renderItemsTable() {
     const statusTag = row.productId > 0
       ? `<span class="tag ${row.productStatus}">${row.productStatus === 'matched' ? 'OK' : 'Revisar'}</span>`
       : `<span class="tag candidate">Nuevo candidato</span>`;
+    const sourceChip = renderMatchSourceChip(row);
     const ocrLineHint = (row.lineNo && row.lineNo !== idx + 1)
       ? `<span class="row-ocr-num" title="Número leído en el recibo">OCR #${row.lineNo}</span>`
       : '';
@@ -1613,7 +1643,7 @@ function renderItemsTable() {
     tr.innerHTML = `
       <td class="row-num">${idx + 1}${ocrLineHint}</td>
       <td>
-        <div class="raw-ocr">${escapeHtml(row.rawDescription || 'Línea manual')} ${statusTag}</div>
+        <div class="raw-ocr">${escapeHtml(row.rawDescription || 'Línea manual')} ${statusTag}${sourceChip}</div>
         <div style="display:flex; gap:5px;">
           <select class="row-prod ${row.productId <= 0 ? 'invalid' : ''}" data-idx="${idx}">${prodOptions}</select>
           <button type="button" class="warn sm row-new-prod" data-idx="${idx}" title="Crear producto nuevo">+</button>

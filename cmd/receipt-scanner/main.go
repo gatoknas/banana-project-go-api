@@ -36,6 +36,7 @@ type config struct {
 	model          string
 	embedModel     string
 	embedCachePath string
+	rerankEnabled  bool
 	targetAPI      string
 	memoryPath     string
 	synonymsPath   string
@@ -51,6 +52,7 @@ func parseConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name")
 	fs.StringVar(&cfg.embedModel, "embed-model", receiptscanner.DefaultEmbedModelName, "Local Ollama embedding model name ('none' disables semantic matching)")
 	fs.StringVar(&cfg.embedCachePath, "embed-cache", "", "Optional custom path for local catalog embedding cache JSON")
+	fs.BoolVar(&cfg.rerankEnabled, "rerank", true, "Enable batched text-only LLM re-ranker for uncertain product matches")
 	fs.StringVar(&cfg.targetAPI, "target", "https://api.ayurami.com", "Default target Ayurami API base URL")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Optional custom path for local alias/conversion memory JSON")
 	fs.StringVar(&cfg.synonymsPath, "synonyms", "", "Optional custom path for editable local synonyms JSON")
@@ -108,6 +110,11 @@ func main() {
 		}
 	}
 
+	if cfg.rerankEnabled {
+		reranker := receiptscanner.NewOllamaReranker(cfg.ollamaURL, cfg.model, nil, logger)
+		srv.SetReranker(reranker)
+	}
+
 	httpServer := &http.Server{
 		Addr:              cfg.addr,
 		Handler:           srv.Handler(),
@@ -121,6 +128,7 @@ func main() {
 		zap.String("model", cfg.model),
 		zap.String("embed_model", cfg.embedModel),
 		zap.String("embed_cache", embedCachePath),
+		zap.Bool("rerank_enabled", cfg.rerankEnabled),
 		zap.String("default_target_api", cfg.targetAPI),
 		zap.String("memory_file", memStore.Path()),
 		zap.String("synonyms_file", synStore.Path()),
