@@ -516,6 +516,38 @@
   }
   .raw-ocr { font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 4px; word-break: break-word; }
   .mem-hint { font-size: 10px; font-weight: 800; color: var(--emerald); margin-top: 2px; }
+  .row-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--crimson);
+    text-align: center;
+    white-space: nowrap;
+  }
+  .row-ocr-num { font-size: 10px; color: var(--muted); display: block; margin-top: 2px; }
+  .items-table tbody tr.row-math-err {
+    background: var(--invalid-bg);
+    box-shadow: inset 4px 0 0 var(--crimson);
+  }
+  .items-table tbody tr.row-math-err:hover { background: #fadbd2; }
+  .math-alert {
+    font-size: 10px;
+    font-weight: 800;
+    color: var(--crimson);
+    margin-top: 3px;
+    line-height: 1.25;
+  }
+  .auto-repaired {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 800;
+    color: var(--emerald);
+    background: rgba(1, 106, 77, 0.12);
+    border: 1.5px solid var(--emerald);
+    border-radius: 6px;
+    padding: 1px 5px;
+    margin-top: 3px;
+  }
   .row-sub { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); white-space: nowrap; text-align: right; }
 
   /* Summary Ledger Box */
@@ -872,8 +904,11 @@
             <input id="purchaseNotes" type="text" placeholder="Observaciones opcionales" />
           </div>
 
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
-            <strong style="font-size:14px; font-weight:900; color:var(--crimson);">Líneas de Productos</strong>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:14px; font-weight:900; color:var(--crimson);">Líneas de Productos</strong>
+              <span id="itemCountBadge" class="tag info">0 líneas</span>
+            </div>
             <button id="addLineBtn" class="warn sm" type="button">+ Agregar Línea Manual</button>
           </div>
 
@@ -881,13 +916,14 @@
             <table class="items-table">
               <thead>
                 <tr>
-                  <th style="width:30%;">Producto (BD / Candidato)</th>
-                  <th style="width:14%;">Unidad</th>
-                  <th style="width:10%;">Cant.</th>
+                  <th style="width:4%; text-align:center;">#</th>
+                  <th style="width:28%;">Producto (BD / Candidato)</th>
+                  <th style="width:13%;">Unidad</th>
+                  <th style="width:9%;">Cant.</th>
                   <th style="width:14%;">Costo Unit. ($)</th>
                   <th style="width:9%;">IVA %</th>
-                  <th style="width:9%;">Factor</th>
-                  <th style="width:10%; text-align:right;">Subtotal</th>
+                  <th style="width:8%;">Factor</th>
+                  <th style="width:11%; text-align:right;">Subtotal</th>
                   <th style="width:4%;"></th>
                 </tr>
               </thead>
@@ -1307,8 +1343,10 @@ async function scanQueueItem(item) {
       taxIncluded: r.taxIncluded !== undefined ? !!r.taxIncluded : true,
       notes: r.notes || '',
       declaredTotal: r.declaredTotal || 0,
+      printedItemCount: r.printedItemCount || 0,
       acknowledgeMathMismatch: false,
-      items: (data.match.items || []).map(it => ({
+      items: (data.match.items || []).map((it, idx) => ({
+        lineNo: it.lineNo || (idx + 1),
         rawDescription: it.rawDescription || '',
         cleanDescription: it.cleanDescription || it.rawDescription || '',
         productId: it.matchedProductId || 0,
@@ -1317,6 +1355,10 @@ async function scanQueueItem(item) {
         purchaseUnitId: it.matchedUnitId || (state.catalog.unitsOfMeasure[0]?.id || 1),
         quantityPurchased: it.quantity || 0,
         unitCost: it.unitCost || 0,
+        lineTotal: it.lineTotal || 0,
+        mathWarning: it.mathWarning || '',
+        autoRepaired: !!it.autoRepaired,
+        autoRepairReason: it.autoRepairReason || '',
         taxRate: it.taxRate || 0,
         taxAmount: it.taxAmount || 0,
         conversionFactor: it.conversionFactor || 1,
@@ -1516,6 +1558,29 @@ function renderActiveReview() {
   recomputeValidation();
 }
 
+function computeRowMathWarning(row) {
+  const lt = Number(row.lineTotal) || 0;
+  const qty = Number(row.quantityPurchased) || 0;
+  const cost = Number(row.unitCost) || 0;
+  if (lt > 0 && qty > 0 && cost > 0) {
+    const exp = Math.round(qty * cost * 100) / 100;
+    if (Math.abs(exp - lt) > 2) {
+      return `${qty} × ${fmtCOP(cost)} = ${fmtCOP(exp)} ≠ ${fmtCOP(lt)} (recibo)`;
+    }
+  }
+  return '';
+}
+
+function updateRowMathUI(tr, row) {
+  const warn = computeRowMathWarning(row);
+  row.mathWarning = warn;
+  tr.classList.toggle('row-math-err', !!warn);
+  const subCell = tr.querySelector('.row-sub');
+  if (subCell) {
+    subCell.innerHTML = `${fmtCOP((row.quantityPurchased || 0) * (row.unitCost || 0))}${warn ? `<div class="math-alert">⚠️ ${escapeHtml(warn)}</div>` : ''}`;
+  }
+}
+
 function renderItemsTable() {
   const item = activeItem();
   if (!item || !item.draft) return;
@@ -1524,6 +1589,10 @@ function renderItemsTable() {
 
   item.draft.items.forEach((row, idx) => {
     const tr = document.createElement('tr');
+    const liveWarn = computeRowMathWarning(row);
+    row.mathWarning = liveWarn;
+    if (liveWarn) tr.classList.add('row-math-err');
+
     const prodOptions = ['<option value="0">-- Elegir producto --</option>']
       .concat(state.catalog.products.map(p => `<option value="${p.id}" ${p.id === row.productId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`)).join('');
     const unitOptions = state.catalog.unitsOfMeasure
@@ -1532,8 +1601,15 @@ function renderItemsTable() {
     const statusTag = row.productId > 0
       ? `<span class="tag ${row.productStatus}">${row.productStatus === 'matched' ? 'OK' : 'Revisar'}</span>`
       : `<span class="tag candidate">Nuevo candidato</span>`;
+    const ocrLineHint = (row.lineNo && row.lineNo !== idx + 1)
+      ? `<span class="row-ocr-num" title="Número leído en el recibo">OCR #${row.lineNo}</span>`
+      : '';
+    const autoRepairBadge = row.autoRepaired
+      ? `<div class="auto-repaired" title="${escapeHtml(row.autoRepairReason || 'Auto-corregido')}">✨ Auto-corregido</div>`
+      : '';
 
     tr.innerHTML = `
+      <td class="row-num">${idx + 1}${ocrLineHint}</td>
       <td>
         <div class="raw-ocr">${escapeHtml(row.rawDescription || 'Línea manual')} ${statusTag}</div>
         <div style="display:flex; gap:5px;">
@@ -1543,7 +1619,10 @@ function renderItemsTable() {
       </td>
       <td><select class="row-unit" data-idx="${idx}">${unitOptions}</select></td>
       <td><input type="number" step="0.01" min="0" class="row-qty ${row.quantityPurchased <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.quantityPurchased}" /></td>
-      <td><input type="number" step="1" min="0" class="row-cost ${row.unitCost <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.unitCost}" placeholder="Manual" /></td>
+      <td>
+        <input type="number" step="1" min="0" class="row-cost ${row.unitCost <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.unitCost}" placeholder="Manual" />
+        ${autoRepairBadge}
+      </td>
       <td>
         <select class="row-taxrate" data-idx="${idx}">
           <option value="0" ${Number(row.taxRate) === 0 ? 'selected' : ''}>0%</option>
@@ -1555,7 +1634,7 @@ function renderItemsTable() {
         <input type="number" step="0.01" min="0.0001" class="row-conv ${row.conversionFactor <= 0 ? 'invalid' : ''}" data-idx="${idx}" value="${row.conversionFactor}" />
         ${row.conversionFromMemory ? '<div class="mem-hint">memoria</div>' : ''}
       </td>
-      <td class="row-sub">${fmtCOP(row.quantityPurchased * row.unitCost)}</td>
+      <td class="row-sub">${fmtCOP(row.quantityPurchased * row.unitCost)}${liveWarn ? `<div class="math-alert">⚠️ ${escapeHtml(liveWarn)}</div>` : ''}</td>
       <td><button type="button" class="danger sm row-del" data-idx="${idx}" title="Eliminar línea">✕</button></td>
     `;
     tbody.appendChild(tr);
@@ -1574,14 +1653,17 @@ function renderItemsTable() {
     const r = item.draft.items[Number(e.target.dataset.idx)];
     r.quantityPurchased = Number(e.target.value) || 0;
     e.target.classList.toggle('invalid', r.quantityPurchased <= 0);
-    e.target.closest('tr').querySelector('.row-sub').textContent = fmtCOP(r.quantityPurchased * r.unitCost);
+    updateRowMathUI(e.target.closest('tr'), r);
     recomputeValidation();
   }));
   tbody.querySelectorAll('.row-cost').forEach(el => el.addEventListener('input', e => {
     const r = item.draft.items[Number(e.target.dataset.idx)];
     r.unitCost = Number(e.target.value) || 0;
+    r.autoRepaired = false;
     e.target.classList.toggle('invalid', r.unitCost <= 0);
-    e.target.closest('tr').querySelector('.row-sub').textContent = fmtCOP(r.quantityPurchased * r.unitCost);
+    const badge = e.target.parentElement.querySelector('.auto-repaired');
+    if (badge) badge.remove();
+    updateRowMathUI(e.target.closest('tr'), r);
     recomputeValidation();
   }));
   tbody.querySelectorAll('.row-taxrate').forEach(el => el.addEventListener('change', e => {
@@ -1657,6 +1739,20 @@ function recomputeValidation() {
   }
 
   $('supplierSelect').classList.toggle('invalid', !d.supplierId || d.supplierId <= 0);
+
+  const countBadge = $('itemCountBadge');
+  const printed = Number(d.printedItemCount) || 0;
+  if (printed > 0) {
+    const matchesCount = d.items.length === printed;
+    countBadge.className = 'tag ' + (matchesCount ? 'matched' : 'candidate');
+    countBadge.textContent = matchesCount
+      ? `${d.items.length} / ${printed} impresas`
+      : `${d.items.length} / ${printed} impresas ⚠️`;
+  } else {
+    countBadge.className = 'tag info';
+    countBadge.textContent = `${d.items.length} ${d.items.length === 1 ? 'línea' : 'líneas'}`;
+  }
+
   $('blockersList').innerHTML = blockers.map(b => `<li>${escapeHtml(b)}</li>`).join('');
   $('submitPurchaseBtn').disabled = blockers.length > 0;
 }
@@ -1675,9 +1771,11 @@ $('addLineBtn').addEventListener('click', () => {
   const it = activeItem();
   if (!it?.draft) return;
   it.draft.items.push({
+    lineNo: it.draft.items.length + 1,
     rawDescription: '', cleanDescription: '', productId: 0, productStatus: 'candidate',
     purchaseUnitId: state.catalog.unitsOfMeasure[0]?.id || 1,
-    quantityPurchased: 1, unitCost: 0, taxRate: 0, taxAmount: 0, conversionFactor: 1, conversionFromMemory: false
+    quantityPurchased: 1, unitCost: 0, lineTotal: 0, mathWarning: '', autoRepaired: false, autoRepairReason: '',
+    taxRate: 0, taxAmount: 0, conversionFactor: 1, conversionFromMemory: false
   });
   renderItemsTable(); recomputeValidation();
 });

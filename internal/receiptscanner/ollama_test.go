@@ -184,3 +184,30 @@ func TestOllamaExtractorHealthAndExtract(t *testing.T) {
 		})
 	}
 }
+
+func TestReceiptSchemaAndPromptIncludeLineNoAndItemCount(t *testing.T) {
+	schema := buildReceiptJSONSchema()
+	props, _ := schema["properties"].(map[string]any)
+	itemsProp, _ := props["items"].(map[string]any)
+	itemSchema, _ := itemsProp["items"].(map[string]any)
+	itemProps, _ := itemSchema["properties"].(map[string]any)
+	prompt := buildSystemPrompt(2026)
+
+	tests := []struct {
+		name  string
+		check bool
+	}{
+		{name: "Top-level schema defines printed_item_count", check: props["printed_item_count"] != nil},
+		{name: "Item schema defines line_no", check: itemProps["line_no"] != nil},
+		{name: "System prompt instructs line_no", check: strings.Contains(prompt, "line_no")},
+		{name: "System prompt instructs printed_item_count", check: strings.Contains(prompt, "printed_item_count")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !tt.check {
+				t.Errorf("assertion failed for %s", tt.name)
+			}
+		})
+	}
+}
