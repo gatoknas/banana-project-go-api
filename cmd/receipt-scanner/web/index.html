@@ -1299,6 +1299,7 @@ async function scanQueueItem(item) {
     item.catalogWarning = data.catalogWarning || '';
     const r = data.match.receipt;
     item.draft = {
+      scanId: data.scanId || '',
       supplierId: data.match.supplier.matchedId || 0,
       purchaseDate: r.purchaseDate || new Date().toISOString().slice(0, 10),
       invoiceNumber: r.invoiceNumber || '',
