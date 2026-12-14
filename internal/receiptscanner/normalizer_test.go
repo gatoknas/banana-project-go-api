@@ -3,6 +3,7 @@ package receiptscanner
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -321,6 +322,175 @@ func TestNormalizeTextAndDigits(t *testing.T) {
 			}
 			if got := NormalizeDigits(tt.input); got != tt.wantDigits {
 				t.Errorf("NormalizeDigits(%q) = %q, want %q", tt.input, got, tt.wantDigits)
+			}
+		})
+	}
+}
+
+func TestNormalizeRowNumbersItemCountAndAutoRepair(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	taxFalse := false
+
+	tests := []struct {
+		name               string
+		raw                ExtractedReceipt
+		wantLineNos        []int
+		wantPrintedCount   int
+		wantCountMismatch  bool
+		wantFirstUnitCost  float64
+		wantAutoRepaired   bool
+		wantMathWarning    bool
+		wantMathOK         bool
+		wantWarningSubstr  string
+	}{
+		{
+			name: "Assigns sequential line_no fallback and matches printed item count",
+			raw: ExtractedReceipt{
+				SupplierName:     "VERGREEN S.A.S.",
+				PurchaseDate:     "2026-12-13",
+				DeclaredTotal:    26000,
+				PrintedItemCount: 2,
+				Items: []ExtractedItem{
+					{LineNo: 0, RawDescription: "Banano", Quantity: 4, UnitCost: 3500, LineTotal: 14000},
+					{LineNo: 2, RawDescription: "Naranja", Quantity: 6, UnitCost: 2000, LineTotal: 12000},
+				},
+			},
+			wantLineNos:       []int{1, 2},
+			wantPrintedCount:  2,
+			wantCountMismatch: false,
+			wantFirstUnitCost: 3500,
+			wantMathOK:        true,
+		},
+		{
+			name: "Flags printed item count mismatch when extracted lines differ",
+			raw: ExtractedReceipt{
+				SupplierName:     "ARARY SAS",
+				PurchaseDate:     "2026-12-13",
+				DeclaredTotal:    14000,
+				PrintedItemCount: 5,
+				Items: []ExtractedItem{
+					{LineNo: 1, RawDescription: "Banano", Quantity: 4, UnitCost: 3500, LineTotal: 14000},
+				},
+			},
+			wantLineNos:       []int{1},
+			wantPrintedCount:  5,
+			wantCountMismatch: true,
+			wantFirstUnitCost: 3500,
+			wantMathOK:        true,
+			wantWarningSubstr: "5 productos impresos",
+		},
+		{
+			name: "Auto-repairs inconsistent unit_cost when line totals corroborate declared total",
+			raw: ExtractedReceipt{
+				SupplierName:     "VERGREEN S.A.S.",
+				PurchaseDate:     "2026-12-13",
+				DeclaredTotal:    26000,
+				PrintedItemCount: 2,
+				Items: []ExtractedItem{
+					// OCR dropped a zero on unit_cost (350 instead of 3500), but line_total 14000 + 12000 = 26000!
+					{LineNo: 1, RawDescription: "Banano", Quantity: 4, UnitCost: 350, LineTotal: 14000},
+					{LineNo: 2, RawDescription: "Naranja", Quantity: 6, UnitCost: 2000, LineTotal: 12000},
+				},
+			},
+			wantLineNos:       []int{1, 2},
+			wantPrintedCount:  2,
+			wantCountMismatch: false,
+			wantFirstUnitCost: 3500,
+			wantAutoRepaired:  true,
+			wantMathWarning:   false,
+			wantMathOK:        true,
+		},
+		{
+			name: "Auto-repairs inconsistent unit_cost when line totals plus tax match declared total",
+			raw: ExtractedReceipt{
+				SupplierName:  "ARARY SAS",
+				PurchaseDate:  "2026-12-13",
+				DeclaredTotal: 11900,
+				TaxAmount:     1900,
+				TaxIncluded:   &taxFalse,
+				Items: []ExtractedItem{
+					{LineNo: 1, RawDescription: "Bolsa bio", Quantity: 2, UnitCost: 500, LineTotal: 10000},
+				},
+			},
+			wantLineNos:       []int{1},
+			wantPrintedCount:  0,
+			wantFirstUnitCost: 5000,
+			wantAutoRepaired:  true,
+			wantMathWarning:   false,
+			wantMathOK:        true,
+		},
+		{
+			name: "Preserves unit_cost and flags MathWarning when qty*unit_cost already matches declared total",
+			raw: ExtractedReceipt{
+				SupplierName:  "VERGREEN S.A.S.",
+				PurchaseDate:  "2026-12-13",
+				DeclaredTotal: 14000,
+				Items: []ExtractedItem{
+					// Here line_total was misread as 1400 while 4 * 3500 = 14000 matches declared_total.
+					{LineNo: 1, RawDescription: "Banano", Quantity: 4, UnitCost: 3500, LineTotal: 1400},
+				},
+			},
+			wantLineNos:       []int{1},
+			wantFirstUnitCost: 3500,
+			wantAutoRepaired:  false,
+			wantMathWarning:   true,
+			wantMathOK:        false,
+		},
+		{
+			name: "Auto-repairs missing unit_cost from line_total / qty and clamps negative printed_item_count",
+			raw: ExtractedReceipt{
+				SupplierName:     "VERGREEN S.A.S.",
+				PurchaseDate:     "2026-12-13",
+				DeclaredTotal:    14000,
+				PrintedItemCount: -3,
+				Items: []ExtractedItem{
+					{LineNo: 1, RawDescription: "Banano", Quantity: 4, UnitCost: 0, LineTotal: 14000},
+				},
+			},
+			wantLineNos:       []int{1},
+			wantPrintedCount:  0,
+			wantFirstUnitCost: 3500,
+			wantAutoRepaired:  true,
+			wantMathWarning:   false,
+			wantMathOK:        true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := NormalizeAndValidate(tt.raw, now)
+			if got.PrintedItemCount != tt.wantPrintedCount {
+				t.Errorf("PrintedItemCount = %d, want %d", got.PrintedItemCount, tt.wantPrintedCount)
+			}
+			if got.ItemCountMismatch != tt.wantCountMismatch {
+				t.Errorf("ItemCountMismatch = %v, want %v", got.ItemCountMismatch, tt.wantCountMismatch)
+			}
+			if got.MathOK != tt.wantMathOK {
+				t.Errorf("MathOK = %v, want %v (warnings=%v)", got.MathOK, tt.wantMathOK, got.Warnings)
+			}
+			if len(got.Items) != len(tt.wantLineNos) {
+				t.Fatalf("len(Items) = %d, want %d", len(got.Items), len(tt.wantLineNos))
+			}
+			for i, wantNo := range tt.wantLineNos {
+				if got.Items[i].LineNo != wantNo {
+					t.Errorf("Items[%d].LineNo = %d, want %d", i, got.Items[i].LineNo, wantNo)
+				}
+			}
+			first := got.Items[0]
+			if math.Abs(first.UnitCost-tt.wantFirstUnitCost) > 0.05 {
+				t.Errorf("Items[0].UnitCost = %.2f, want %.2f", first.UnitCost, tt.wantFirstUnitCost)
+			}
+			if first.AutoRepaired != tt.wantAutoRepaired {
+				t.Errorf("Items[0].AutoRepaired = %v, want %v", first.AutoRepaired, tt.wantAutoRepaired)
+			}
+			if tt.wantAutoRepaired && first.AutoRepairReason == "" {
+				t.Errorf("expected non-empty AutoRepairReason when AutoRepaired=true")
+			}
+			if (first.MathWarning != "") != tt.wantMathWarning {
+				t.Errorf("Items[0].MathWarning = %q, wantMathWarning %v", first.MathWarning, tt.wantMathWarning)
+			}
+			if tt.wantWarningSubstr != "" && !strings.Contains(strings.Join(got.Warnings, " | "), tt.wantWarningSubstr) {
+				t.Errorf("Warnings = %v, want substring %q", got.Warnings, tt.wantWarningSubstr)
 			}
 		})
 	}

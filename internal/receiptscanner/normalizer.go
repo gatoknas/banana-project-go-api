@@ -29,6 +29,7 @@ var (
 
 // ExtractedItem represents a raw line item returned by the local VLM.
 type ExtractedItem struct {
+	LineNo         int     `json:"line_no"`
 	RawDescription string  `json:"raw_description"`
 	Quantity       float64 `json:"quantity"`
 	RawUnit        string  `json:"raw_unit"`
@@ -40,16 +41,17 @@ type ExtractedItem struct {
 
 // ExtractedReceipt represents the raw structured JSON returned by Ollama.
 type ExtractedReceipt struct {
-	SupplierName  string          `json:"supplier_name"`
-	SupplierTaxID string          `json:"supplier_tax_id"`
-	SupplierPhone string          `json:"supplier_phone"`
-	PurchaseDate  string          `json:"purchase_date"`
-	InvoiceNumber string          `json:"invoice_number"`
-	DeclaredTotal float64         `json:"declared_total"`
-	TaxAmount     float64         `json:"tax_amount"`
-	TaxIncluded   *bool           `json:"tax_included,omitempty"`
-	Items         []ExtractedItem `json:"items"`
-	Notes         string          `json:"notes"`
+	SupplierName     string          `json:"supplier_name"`
+	SupplierTaxID    string          `json:"supplier_tax_id"`
+	SupplierPhone    string          `json:"supplier_phone"`
+	PurchaseDate     string          `json:"purchase_date"`
+	InvoiceNumber    string          `json:"invoice_number"`
+	DeclaredTotal    float64         `json:"declared_total"`
+	TaxAmount        float64         `json:"tax_amount"`
+	TaxIncluded      *bool           `json:"tax_included,omitempty"`
+	PrintedItemCount int             `json:"printed_item_count"`
+	Items            []ExtractedItem `json:"items"`
+	Notes            string          `json:"notes"`
 }
 
 // ExtractOptions controls image preprocessing and model inference.
@@ -70,6 +72,7 @@ type ExtractMeta struct {
 
 // NormalizedItem is a cleaned, math-checked receipt item ready for matching and review.
 type NormalizedItem struct {
+	LineNo           int     `json:"lineNo"`
 	RawDescription   string  `json:"rawDescription"`
 	CleanDescription string  `json:"cleanDescription"`
 	Quantity         float64 `json:"quantity"`
@@ -79,6 +82,8 @@ type NormalizedItem struct {
 	TaxRate          float64 `json:"taxRate"`
 	TaxAmount        float64 `json:"taxAmount"`
 	InferredUnitCost bool    `json:"inferredUnitCost"`
+	AutoRepaired     bool    `json:"autoRepaired"`
+	AutoRepairReason string  `json:"autoRepairReason,omitempty"`
 	NeedsManualPrice bool    `json:"needsManualPrice"`
 	MathWarning      string  `json:"mathWarning,omitempty"`
 }
@@ -94,6 +99,8 @@ type NormalizedReceipt struct {
 	DeclaredTotal          float64          `json:"declaredTotal"`
 	TaxAmount              float64          `json:"taxAmount"`
 	TaxIncluded            bool             `json:"taxIncluded"`
+	PrintedItemCount       int              `json:"printedItemCount"`
+	ItemCountMismatch      bool             `json:"itemCountMismatch"`
 	ComputedTotal          float64          `json:"computedTotal"`
 	EffectiveTotal         float64          `json:"effectiveTotal"`
 	TotalInferredFromLines bool             `json:"totalInferredFromLines"`
@@ -149,17 +156,18 @@ var (
 // explicit manual-input flags when values are missing or zero.
 func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt {
 	out := NormalizedReceipt{
-		SupplierName:  strings.TrimSpace(raw.SupplierName),
-		SupplierTaxID: cleanTaxID(raw.SupplierTaxID),
-		SupplierPhone: strings.TrimSpace(raw.SupplierPhone),
-		PurchaseDate:  NormalizeDate(raw.PurchaseDate, now),
-		InvoiceNumber: cleanInvoiceNumber(raw.InvoiceNumber),
-		Notes:         strings.TrimSpace(raw.Notes),
-		DeclaredTotal: roundCurrency(math.Max(0, raw.DeclaredTotal)),
-		TaxAmount:     roundCurrency(math.Max(0, raw.TaxAmount)),
-		TaxIncluded:   true,
-		Warnings:      make([]string, 0, 4),
-		Items:         make([]NormalizedItem, 0, len(raw.Items)),
+		SupplierName:     strings.TrimSpace(raw.SupplierName),
+		SupplierTaxID:    cleanTaxID(raw.SupplierTaxID),
+		SupplierPhone:    strings.TrimSpace(raw.SupplierPhone),
+		PurchaseDate:     NormalizeDate(raw.PurchaseDate, now),
+		InvoiceNumber:    cleanInvoiceNumber(raw.InvoiceNumber),
+		Notes:            strings.TrimSpace(raw.Notes),
+		DeclaredTotal:    roundCurrency(math.Max(0, raw.DeclaredTotal)),
+		TaxAmount:        roundCurrency(math.Max(0, raw.TaxAmount)),
+		TaxIncluded:      true,
+		PrintedItemCount: maxIntVal(0, raw.PrintedItemCount),
+		Warnings:         make([]string, 0, 5),
+		Items:            make([]NormalizedItem, 0, len(raw.Items)),
 	}
 	if raw.TaxIncluded != nil {
 		out.TaxIncluded = *raw.TaxIncluded
@@ -181,7 +189,13 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 		taxRate := math.Max(0, math.Min(100, it.TaxRate))
 		taxAmt := math.Max(0, it.TaxAmount)
 
+		lineNo := it.LineNo
+		if lineNo <= 0 {
+			lineNo = len(out.Items) + 1
+		}
+
 		item := NormalizedItem{
+			LineNo:           lineNo,
 			RawDescription:   desc,
 			CleanDescription: CleanProductDescription(desc),
 			Quantity:         qty,
@@ -192,10 +206,12 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 			TaxAmount:        roundCurrency(taxAmt),
 		}
 
-		// Tier 1 inference: compute missing unit cost from line total & quantity.
+		// Tier 1 auto-repair: derive missing unit cost from line total / quantity.
 		if item.Quantity > 0 && item.UnitCost <= 0 && item.LineTotal > 0 {
 			item.UnitCost = roundCurrency(item.LineTotal / item.Quantity)
 			item.InferredUnitCost = true
+			item.AutoRepaired = true
+			item.AutoRepairReason = fmt.Sprintf("Costo unitario calculado (%.0f ÷ %.2f)", item.LineTotal, item.Quantity)
 		} else if item.Quantity > 0 && item.UnitCost > 0 && item.LineTotal <= 0 {
 			item.LineTotal = roundCurrency(item.Quantity * item.UnitCost)
 		}
@@ -213,8 +229,14 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 			it.LineTotal = out.DeclaredTotal
 			it.UnitCost = roundCurrency(out.DeclaredTotal / it.Quantity)
 			it.InferredUnitCost = true
+			it.AutoRepaired = true
+			it.AutoRepairReason = "Costo unitario calculado desde total del recibo"
 		}
 	}
+
+	// Tier 2 auto-repair: if line totals corroborate the declared receipt total while qty * unitCost
+	// does not, derive unit_cost = line_total / qty for inconsistent lines (e.g. dropped zero in OCR).
+	reconcileInconsistentUnitCosts(&out)
 
 	// Compute line totals and check item-level math + missing prices.
 	var sumLines, sumLineTax float64
@@ -275,6 +297,12 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 		out.Warnings = append(out.Warnings, "El valor total es $0 — debes ingresar las cantidades y costos unitarios manualmente.")
 	}
 
+	// Printed item count reconciliation check.
+	if out.PrintedItemCount > 0 && len(out.Items) != out.PrintedItemCount {
+		out.ItemCountMismatch = true
+		out.Warnings = append(out.Warnings, fmt.Sprintf("El recibo indica %d productos impresos, pero se leyeron %d líneas — revisa si falta o sobra alguna línea.", out.PrintedItemCount, len(out.Items)))
+	}
+
 	// Grand total reconciliation check.
 	totalMismatch := out.DeclaredTotal > 0 && out.ComputedTotal > 0 && math.Abs(out.ComputedTotal-out.DeclaredTotal) > 2.0
 	if totalMismatch {
@@ -286,6 +314,67 @@ func NormalizeAndValidate(raw ExtractedReceipt, now time.Time) NormalizedReceipt
 
 	out.MathOK = !out.RequiresManualInput && !totalMismatch && !hasLineMismatch
 	return out
+}
+
+func reconcileInconsistentUnitCosts(out *NormalizedReceipt) {
+	if out.DeclaredTotal <= 0 || len(out.Items) == 0 {
+		return
+	}
+	var sumExpected, sumLineTotals float64
+	hasInconsistent := false
+	for _, it := range out.Items {
+		exp := roundCurrency(it.Quantity * it.UnitCost)
+		if exp > 0 {
+			sumExpected += exp
+		} else {
+			sumExpected += it.LineTotal
+		}
+		if it.LineTotal > 0 {
+			sumLineTotals += it.LineTotal
+		} else {
+			sumLineTotals += exp
+		}
+		if it.Quantity > 0 && it.UnitCost > 0 && it.LineTotal > 0 && math.Abs(exp-it.LineTotal) > 2.0 {
+			hasInconsistent = true
+		}
+	}
+	if !hasInconsistent {
+		return
+	}
+
+	// Only auto-repair inconsistent unit costs when the printed line totals reconcile with
+	// the receipt's declared total (either directly or plus tax), proving line_total is reliable.
+	matchesDeclared := func(sum float64) bool {
+		if math.Abs(sum-out.DeclaredTotal) <= 2.0 {
+			return true
+		}
+		if out.TaxAmount > 0 && math.Abs((sum+out.TaxAmount)-out.DeclaredTotal) <= 2.0 {
+			return true
+		}
+		return false
+	}
+	if matchesDeclared(sumExpected) || !matchesDeclared(sumLineTotals) {
+		return
+	}
+
+	for i := range out.Items {
+		it := &out.Items[i]
+		exp := roundCurrency(it.Quantity * it.UnitCost)
+		if it.Quantity > 0 && it.UnitCost > 0 && it.LineTotal > 0 && math.Abs(exp-it.LineTotal) > 2.0 {
+			oldCost := it.UnitCost
+			it.UnitCost = roundCurrency(it.LineTotal / it.Quantity)
+			it.InferredUnitCost = true
+			it.AutoRepaired = true
+			it.AutoRepairReason = fmt.Sprintf("Auto-corregido: %.0f → %.0f (subtotal %.0f ÷ %.2f)", oldCost, it.UnitCost, it.LineTotal, it.Quantity)
+		}
+	}
+}
+
+func maxIntVal(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // ValidateSubmission enforces the strict business rule that no $0 purchase or incomplete item

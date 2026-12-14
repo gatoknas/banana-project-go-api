@@ -225,19 +225,21 @@ func buildReceiptJSONSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"supplier_name":   map[string]any{"type": "string"},
-			"supplier_tax_id": map[string]any{"type": "string"},
-			"supplier_phone":  map[string]any{"type": "string"},
-			"purchase_date":   map[string]any{"type": "string"},
-			"invoice_number":  map[string]any{"type": "string"},
-			"declared_total":  map[string]any{"type": "number"},
-			"tax_amount":      map[string]any{"type": "number"},
-			"tax_included":    map[string]any{"type": "boolean"},
+			"supplier_name":      map[string]any{"type": "string"},
+			"supplier_tax_id":    map[string]any{"type": "string"},
+			"supplier_phone":     map[string]any{"type": "string"},
+			"purchase_date":      map[string]any{"type": "string"},
+			"invoice_number":     map[string]any{"type": "string"},
+			"declared_total":     map[string]any{"type": "number"},
+			"tax_amount":         map[string]any{"type": "number"},
+			"tax_included":       map[string]any{"type": "boolean"},
+			"printed_item_count": map[string]any{"type": "integer"},
 			"items": map[string]any{
 				"type": "array",
 				"items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
+						"line_no":         map[string]any{"type": "integer"},
 						"raw_description": map[string]any{"type": "string"},
 						"quantity":        map[string]any{"type": "number"},
 						"raw_unit":        map[string]any{"type": "string"},
@@ -246,12 +248,12 @@ func buildReceiptJSONSchema() map[string]any {
 						"tax_rate":        map[string]any{"type": "number"},
 						"tax_amount":      map[string]any{"type": "number"},
 					},
-					"required": []string{"raw_description", "quantity", "raw_unit", "unit_cost", "line_total", "tax_rate", "tax_amount"},
+					"required": []string{"line_no", "raw_description", "quantity", "raw_unit", "unit_cost", "line_total", "tax_rate", "tax_amount"},
 				},
 			},
 			"notes": map[string]any{"type": "string"},
 		},
-		"required": []string{"supplier_name", "supplier_tax_id", "supplier_phone", "purchase_date", "invoice_number", "declared_total", "tax_amount", "tax_included", "items", "notes"},
+		"required": []string{"supplier_name", "supplier_tax_id", "supplier_phone", "purchase_date", "invoice_number", "declared_total", "tax_amount", "tax_included", "printed_item_count", "items", "notes"},
 	}
 }
 
@@ -263,7 +265,9 @@ CRITICAL RULES:
 2. Supplier info: Read the vendor name at the top of the receipt (never use address or "CLIENTE POS"). Capture the vendor NIT/CC only (never copy client NIT 222222222 or an email into supplier_tax_id).
 3. Invoice number: Capture the "FACTURA ELECTRONICA DE VENTA" code, "REMISION" number, or "No." printed at the top. If no invoice/remision number is visible, return "". NEVER copy the DIAN "AUTORIZACION NUMERACION" resolution number at the bottom.
 4. Date: Normalize to YYYY-MM-DD (Colombian receipts typically use DD/MM/YYYY or DD/MM/YY). If illegible, return "".
-5. Line items:
+5. Line items and item count:
+   - Number each item sequentially with "line_no" starting at 1 (1, 2, 3...) in the exact top-to-bottom order printed on the receipt.
+   - Capture "printed_item_count": the printed total number of items/lines (e.g. "TOTAL ITEMS", "NRO. ARTICULOS", "CANT. ITEMS"); return 0 if not printed on the receipt.
    - On 2-line POS receipts, line 1 is the item description (a leading item index like "1", "2", "3" is NOT the quantity) and line 2 holds U.M. (unit), Cant. (quantity), V/r Uni. (unit_cost), and Total (line_total).
    - Never invent products or prices if illegible. Return 0 for unreadable numeric fields.
 6. Colombian IVA tax:
