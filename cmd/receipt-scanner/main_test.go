@@ -4,14 +4,15 @@ import "testing"
 
 func TestParseConfig(t *testing.T) {
 	tests := []struct {
-		name           string
-		args           []string
-		wantAddr       string
-		wantModel      string
-		wantTarget     string
-		wantDatasetDir string
-		wantOpen       bool
-		wantErr        bool
+		name             string
+		args             []string
+		wantAddr         string
+		wantModel        string
+		wantTarget       string
+		wantDatasetDir   string
+		wantSynonymsPath string
+		wantOpen         bool
+		wantErr          bool
 	}{
 		{
 			name:       "Defaults",
@@ -22,13 +23,14 @@ func TestParseConfig(t *testing.T) {
 			wantOpen:   false,
 		},
 		{
-			name:           "Custom flags including dataset directory",
-			args:           []string{"-addr", "127.0.0.1:9001", "-model", "qwen2.5vl:7b", "-target", "http://localhost:8082", "-dataset", "/tmp/golden", "-open"},
-			wantAddr:       "127.0.0.1:9001",
-			wantModel:      "qwen2.5vl:7b",
-			wantTarget:     "http://localhost:8082",
-			wantDatasetDir: "/tmp/golden",
-			wantOpen:       true,
+			name:             "Custom flags including dataset and synonyms paths",
+			args:             []string{"-addr", "127.0.0.1:9001", "-model", "qwen2.5vl:7b", "-target", "http://localhost:8082", "-dataset", "/tmp/golden", "-synonyms", "/tmp/syn.json", "-open"},
+			wantAddr:         "127.0.0.1:9001",
+			wantModel:        "qwen2.5vl:7b",
+			wantTarget:       "http://localhost:8082",
+			wantDatasetDir:   "/tmp/golden",
+			wantSynonymsPath: "/tmp/syn.json",
+			wantOpen:         true,
 		},
 		{
 			name:    "Unknown flag returns error",
@@ -46,8 +48,8 @@ func TestParseConfig(t *testing.T) {
 			if tt.wantErr {
 				return
 			}
-			if cfg.addr != tt.wantAddr || cfg.model != tt.wantModel || cfg.targetAPI != tt.wantTarget || cfg.datasetDir != tt.wantDatasetDir || cfg.openApp != tt.wantOpen {
-				t.Errorf("parseConfig() = %+v, want addr=%s model=%s target=%s dataset=%s open=%v", cfg, tt.wantAddr, tt.wantModel, tt.wantTarget, tt.wantDatasetDir, tt.wantOpen)
+			if cfg.addr != tt.wantAddr || cfg.model != tt.wantModel || cfg.targetAPI != tt.wantTarget || cfg.datasetDir != tt.wantDatasetDir || cfg.synonymsPath != tt.wantSynonymsPath || cfg.openApp != tt.wantOpen {
+				t.Errorf("parseConfig() = %+v, want addr=%s model=%s target=%s dataset=%s synonyms=%s open=%v", cfg, tt.wantAddr, tt.wantModel, tt.wantTarget, tt.wantDatasetDir, tt.wantSynonymsPath, tt.wantOpen)
 			}
 		})
 	}

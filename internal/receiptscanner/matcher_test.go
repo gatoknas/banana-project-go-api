@@ -1,6 +1,7 @@
 package receiptscanner
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -120,7 +121,7 @@ func TestMatchReceipt(t *testing.T) {
 			wantSupID:         8,
 			wantSupStatus:     MatchStatusMatched,
 			wantFirstProdID:   15,
-			wantFirstProdStat: MatchStatusSuggested,
+			wantFirstProdStat: MatchStatusMatched,
 			wantFirstUnitID:   8,
 			wantFirstConv:     1,
 			wantDuplicates:    1,
@@ -192,6 +193,181 @@ func TestMatchReceipt(t *testing.T) {
 				if it.ConversionFactor != tt.wantFirstConv {
 					t.Errorf("Items[0].ConversionFactor = %v, want %v", it.ConversionFactor, tt.wantFirstConv)
 				}
+			}
+		})
+	}
+}
+
+func TestMatcherMemoryV2AndSynonyms(t *testing.T) {
+	now := time.Now().UTC()
+	extendedCatalog := CatalogSnapshot{
+		Suppliers: []models.Supplier{
+			{ID: 3, TaxID: strPtr("900.294.901-7"), CompanyName: "SERKA ARARY SAS", Phone: strPtr("6045400030")},
+			{ID: 8, TaxID: strPtr("901.246.091-5"), CompanyName: "vergreen sas", Phone: strPtr("3148945870")},
+			{ID: 10, TaxID: strPtr("900.294.901"), CompanyName: "salsas y confites ARARY SAS", Phone: strPtr("5400030")},
+		},
+		Products: []models.Product{
+			{ID: 15, Name: "Banano", UnitOfMeasureID: 3},
+			{ID: 21, Name: "Bolsa biodegradable T50", UnitOfMeasureID: 1},
+			{ID: 44, Name: "Vaso 7 blanco", UnitOfMeasureID: 1},
+			{ID: 45, Name: "Vaso 5 blanco", UnitOfMeasureID: 1},
+			{ID: 70, Name: "Cerveza Poker lata", UnitOfMeasureID: 8},
+			{ID: 71, Name: "Platano verde", UnitOfMeasureID: 3},
+			{ID: 80, Name: "Salsa de tomate", UnitOfMeasureID: 1},
+			{ID: 81, Name: "Salsa de soya", UnitOfMeasureID: 1},
+		},
+		UnitsOfMeasure: []models.UnitOfMeasure{
+			{ID: 1, Name: "Unidad", Abbreviation: "und"},
+			{ID: 3, Name: "Kilo", Abbreviation: "kg"},
+			{ID: 8, Name: "Paquete", Abbreviation: "paq"},
+		},
+	}
+
+	tests := []struct {
+		name              string
+		norm              NormalizedReceipt
+		mem               MemoryData
+		wantSupID         int64
+		wantFirstProdID   int64
+		wantFirstStatus   string
+		wantReasonSubstr  string
+	}{
+		{
+			name: "Learned supplier alias matches unrecognized OCR vendor name",
+			norm: NormalizedReceipt{
+				SupplierName: "BODEGA DON PEPITO",
+				Items:        []NormalizedItem{{RawDescription: "Banano", CleanDescription: "Banano", Quantity: 1, UnitCost: 3000}},
+			},
+			mem: MemoryData{
+				SupplierAliases: map[string]int64{"bodega don pepito": 8},
+			},
+			wantSupID:        8,
+			wantFirstProdID:  15,
+			wantFirstStatus:  MatchStatusMatched,
+			wantReasonSubstr: "Product name",
+		},
+		{
+			name: "Supplier-scoped product alias overrides conflicting global alias",
+			norm: NormalizedReceipt{
+				SupplierName:  "SERKA ARARY SAS",
+				SupplierTaxID: "900.294.901-7",
+				Items:         []NormalizedItem{{RawDescription: "PROMO ESPECIAL", CleanDescription: "PROMO ESPECIAL", Quantity: 1, UnitCost: 5000}},
+			},
+			mem: MemoryData{
+				ProductAliases: map[string]int64{"promo especial": 15},
+				SupplierProductAliases: map[string]map[string]int64{
+					"3": {"promo especial": 21},
+				},
+			},
+			wantSupID:        3,
+			wantFirstProdID:  21,
+			wantFirstStatus:  MatchStatusMatched,
+			wantReasonSubstr: "supplier alias",
+		},
+		{
+			name: "Fuzzy memory lookup resolves OCR typo variant against remembered alias",
+			norm: NormalizedReceipt{
+				SupplierName:  "SERKA ARARY SAS",
+				SupplierTaxID: "900.294.901-7",
+				Items:         []NormalizedItem{{RawDescription: "BOLSA BIO TSO SUSTENIBLE EMPAQUE", CleanDescription: "BOLSA BIO TSO SUSTENIBLE EMPAQUE", Quantity: 1, UnitCost: 15000}},
+			},
+			mem: MemoryData{
+				ProductAliases: map[string]int64{"bolsa bio t50 sostenible empaque": 21},
+			},
+			wantSupID:        3,
+			wantFirstProdID:  21,
+			wantFirstStatus:  MatchStatusMatched,
+			wantReasonSubstr: "Fuzzy local alias",
+		},
+		{
+			name: "Numeric token guard prevents Vaso 5 fuzzy-aliasing to Vaso 7",
+			norm: NormalizedReceipt{
+				SupplierName:  "SERKA ARARY SAS",
+				SupplierTaxID: "900.294.901-7",
+				Items:         []NormalizedItem{{RawDescription: "VASO 5 BLANCO PAU 50", CleanDescription: "VASO 5 BLANCO PAU 50", Quantity: 1, UnitCost: 8000}},
+			},
+			mem: MemoryData{
+				// Only Vaso 7 (ID 44) is memorized; Vaso 5 (ID 45) must NOT be hijacked by fuzzy alias!
+				ProductAliases: map[string]int64{"vaso 7 blanco pau 50": 44},
+			},
+			wantSupID:        3,
+			wantFirstProdID:  45,
+			wantFirstStatus:  MatchStatusMatched,
+			wantReasonSubstr: "Product name",
+		},
+		{
+			name: "Colombian POS synonyms resolve BOLSA BIO TSO cold without memory",
+			norm: NormalizedReceipt{
+				SupplierName:  "SERKA ARARY SAS",
+				SupplierTaxID: "900.294.901-7",
+				Items:         []NormalizedItem{{RawDescription: "BOLSA BIO TSO SOSTENIBLE EMPAQUE", CleanDescription: "BOLSA BIO TSO SOSTENIBLE EMPAQUE", Quantity: 1, UnitCost: 15000}},
+			},
+			mem:             MemoryData{},
+			wantSupID:       3,
+			wantFirstProdID: 21,
+			wantFirstStatus: MatchStatusMatched,
+		},
+		{
+			name: "Colombian POS synonyms resolve LIC CER POKER LTN cold without memory",
+			norm: NormalizedReceipt{
+				SupplierName:  "SALSAS Y CONFITES ARARY SAS",
+				SupplierTaxID: "900294901",
+				Items:         []NormalizedItem{{RawDescription: "LIC CER POKER LTN IVA 18", CleanDescription: "LIC CER POKER LTN IVA 18", Quantity: 1, UnitCost: 12000}},
+			},
+			mem:             MemoryData{},
+			wantSupID:       10,
+			wantFirstProdID: 70,
+			wantFirstStatus: MatchStatusMatched,
+		},
+		{
+			name: "Abbreviations and token-prefix match PLAT VDE to Platano verde",
+			norm: NormalizedReceipt{
+				SupplierName:  "VERGREEN S.A.S.",
+				SupplierTaxID: "901246091-5",
+				Items:         []NormalizedItem{{RawDescription: "PLAT VDE", CleanDescription: "PLAT VDE", Quantity: 3, UnitCost: 2500}},
+			},
+			mem:             MemoryData{},
+			wantSupID:       8,
+			wantFirstProdID: 71,
+			wantFirstStatus: MatchStatusMatched,
+		},
+		{
+			name: "Supplier purchase history boost breaks tie in favor of frequently purchased product",
+			norm: NormalizedReceipt{
+				SupplierName:  "SALSAS Y CONFITES ARARY SAS",
+				SupplierTaxID: "900294901",
+				Items:         []NormalizedItem{{RawDescription: "SALSA ROJA", CleanDescription: "SALSA ROJA", Quantity: 2, UnitCost: 4000}},
+			},
+			mem: MemoryData{
+				SupplierHistory: map[string]map[string]SupplierProductStat{
+					"10": {
+						"81": {Count: 8, LastSeen: now.Add(-24 * time.Hour)},
+					},
+				},
+			},
+			wantSupID:        10,
+			wantFirstProdID:  81,
+			wantFirstStatus:  MatchStatusSuggested,
+			wantReasonSubstr: "supplier history",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := MatchReceipt(tt.norm, extendedCatalog, tt.mem)
+			if got.Supplier.MatchedID != tt.wantSupID {
+				t.Errorf("Supplier.MatchedID = %d, want %d (reason=%s)", got.Supplier.MatchedID, tt.wantSupID, got.Supplier.Reason)
+			}
+			it := got.Items[0]
+			if it.MatchedProductID != tt.wantFirstProdID {
+				t.Errorf("MatchedProductID = %d, want %d (status=%s conf=%.2f reason=%s alts=%+v)",
+					it.MatchedProductID, tt.wantFirstProdID, it.ProductStatus, it.ProductConfidence, it.ProductMatchReason, it.Alternatives)
+			}
+			if it.ProductStatus != tt.wantFirstStatus {
+				t.Errorf("ProductStatus = %q, want %q (conf=%.2f reason=%s)", it.ProductStatus, tt.wantFirstStatus, it.ProductConfidence, it.ProductMatchReason)
+			}
+			if tt.wantReasonSubstr != "" && !strings.Contains(it.ProductMatchReason, tt.wantReasonSubstr) {
+				t.Errorf("ProductMatchReason = %q, want substring %q", it.ProductMatchReason, tt.wantReasonSubstr)
 			}
 		})
 	}

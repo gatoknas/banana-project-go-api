@@ -3,7 +3,9 @@ package receiptscanner
 import (
 	"math"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"org.banana.project/api/internal/models"
 )
@@ -97,10 +99,11 @@ func MatchReceipt(norm NormalizedReceipt, catalog CatalogSnapshot, mem MemoryDat
 	}
 	itemHint := NormalizeText(strings.Join(itemHintParts, " "))
 
-	supMatch := matchSupplier(norm, itemHint, catalog.Suppliers)
+	supMatch := matchSupplier(norm, itemHint, catalog.Suppliers, mem)
+	now := time.Now().UTC()
 	matchedItems := make([]MatchedItem, 0, len(norm.Items))
 	for _, it := range norm.Items {
-		mi := matchItem(it, catalog.Products, catalog.UnitsOfMeasure, mem)
+		mi := matchItem(it, supMatch.MatchedID, catalog.Products, catalog.UnitsOfMeasure, mem, now)
 		matchedItems = append(matchedItems, mi)
 	}
 
@@ -114,7 +117,7 @@ func MatchReceipt(norm NormalizedReceipt, catalog CatalogSnapshot, mem MemoryDat
 	}
 }
 
-func matchSupplier(norm NormalizedReceipt, itemHint string, suppliers []models.Supplier) SupplierMatchResult {
+func matchSupplier(norm NormalizedReceipt, itemHint string, suppliers []models.Supplier, mem MemoryData) SupplierMatchResult {
 	res := SupplierMatchResult{
 		Status:       MatchStatusCandidate,
 		Alternatives: make([]SupplierMatch, 0, 5),
@@ -128,23 +131,35 @@ func matchSupplier(norm NormalizedReceipt, itemHint string, suppliers []models.S
 	recPhoneDigits := NormalizeDigits(norm.SupplierPhone)
 	recName := NormalizeText(norm.SupplierName)
 
+	learnedSupID, learnedScore, learnedReason := lookupSupplierAlias(recName, recTaxDigits, mem.SupplierAliases)
+
 	scored := make([]SupplierMatch, 0, len(suppliers))
 	for _, s := range suppliers {
 		var bestScore float64
 		var reason string
 
+		// 0. Learned supplier alias (exact OCR name, exact NIT, or high-confidence fuzzy alias).
+		if learnedSupID > 0 && s.ID == learnedSupID && learnedScore > bestScore {
+			bestScore = learnedScore
+			reason = learnedReason
+		}
+
 		// 1. NIT / TaxID matching (including 9-digit Colombian NIT base without check digit).
 		if recTaxDigits != "" && s.TaxID != nil {
 			supTaxDigits := NormalizeDigits(*s.TaxID)
 			if supTaxDigits != "" && (recTaxDigits == supTaxDigits || nitBaseMatch(recTaxDigits, supTaxDigits)) {
-				bestScore = 0.86
-				reason = "NIT match"
+				score := 0.86
+				nitReason := "NIT match"
 				// Boost by company name & supplier description overlap to disambiguate shared NITs.
 				nameSim := fuzzyScore(recName, NormalizeText(s.CompanyName))
 				descSim := tokenOverlap(itemHint+" "+recName, NormalizeText(deref(s.Description)))
-				bestScore = math.Min(0.99, bestScore+0.08*nameSim+0.05*descSim)
+				score = math.Min(0.99, score+0.08*nameSim+0.05*descSim)
 				if nameSim > 0.5 || descSim > 0.2 {
-					reason = "NIT + name/catalog match"
+					nitReason = "NIT + name/catalog match"
+				}
+				if score > bestScore {
+					bestScore = score
+					reason = nitReason
 				}
 			}
 		}
@@ -222,7 +237,7 @@ func matchSupplier(norm NormalizedReceipt, itemHint string, suppliers []models.S
 	return res
 }
 
-func matchItem(it NormalizedItem, products []models.Product, units []models.UnitOfMeasure, mem MemoryData) MatchedItem {
+func matchItem(it NormalizedItem, supplierID int64, products []models.Product, units []models.UnitOfMeasure, mem MemoryData, now time.Time) MatchedItem {
 	out := MatchedItem{
 		NormalizedItem:   it,
 		ProductStatus:    MatchStatusCandidate,
@@ -230,43 +245,118 @@ func matchItem(it NormalizedItem, products []models.Product, units []models.Unit
 		ConversionFactor: 1.0,
 	}
 
-	normDesc := NormalizeText(it.CleanDescription)
+	synonyms := mem.Synonyms
+	if synonyms == nil {
+		synonyms = DefaultSynonyms()
+	}
 
-	// 1. Check local alias memory first (exact remembered mapping).
-	if normDesc != "" && mem.ProductAliases != nil {
-		if pid, ok := mem.ProductAliases[normDesc]; ok {
-			for _, p := range products {
-				if p.ID == pid {
+	normDesc := NormalizeText(it.CleanDescription)
+	expandedDesc := ExpandSynonyms(it.CleanDescription, synonyms)
+	supKey := ""
+	if supplierID > 0 {
+		supKey = strconv.FormatInt(supplierID, 10)
+	}
+
+	productByID := make(map[int64]models.Product, len(products))
+	for _, p := range products {
+		productByID[p.ID] = p
+	}
+
+	// 1. Exact supplier-scoped alias (highest priority: same text can mean different products per supplier).
+	if normDesc != "" && supKey != "" && mem.SupplierProductAliases != nil {
+		if supAliases := mem.SupplierProductAliases[supKey]; supAliases != nil {
+			if pid, ok := supAliases[normDesc]; ok {
+				if p, exists := productByID[pid]; exists {
 					out.ProductStatus = MatchStatusMatched
 					out.MatchedProductID = p.ID
 					out.ProductConfidence = 1.0
-					out.ProductMatchReason = "Remembered local alias"
+					out.ProductMatchReason = "Remembered supplier alias"
 					out.Alternatives = append(out.Alternatives, ProductMatch{
 						ProductID:  p.ID,
 						Name:       p.Name,
 						Confidence: 1.0,
-						Reason:     "Remembered local alias",
+						Reason:     "Remembered supplier alias",
 					})
-					break
 				}
 			}
 		}
 	}
 
-	// 2. Fuzzy match against live products if not resolved by alias.
+	// 2. Exact global alias fallback.
+	if out.MatchedProductID == 0 && normDesc != "" && mem.ProductAliases != nil {
+		if pid, ok := mem.ProductAliases[normDesc]; ok {
+			if p, exists := productByID[pid]; exists {
+				out.ProductStatus = MatchStatusMatched
+				out.MatchedProductID = p.ID
+				out.ProductConfidence = 0.98
+				out.ProductMatchReason = "Remembered local alias"
+				out.Alternatives = append(out.Alternatives, ProductMatch{
+					ProductID:  p.ID,
+					Name:       p.Name,
+					Confidence: 0.98,
+					Reason:     "Remembered local alias",
+				})
+			}
+		}
+	}
+
+	// 3. Fuzzy memory lookup (supplier-scoped first, then global) for near-identical OCR typos.
+	if out.MatchedProductID == 0 && len(normDesc) >= 5 {
+		if pid, score, reason := lookupFuzzyProductAlias(normDesc, expandedDesc, supKey, mem, synonyms, productByID); pid > 0 {
+			p := productByID[pid]
+			out.MatchedProductID = p.ID
+			out.ProductConfidence = roundCurrency(score)
+			out.ProductMatchReason = reason
+			if score >= 0.86 {
+				out.ProductStatus = MatchStatusMatched
+			} else {
+				out.ProductStatus = MatchStatusSuggested
+			}
+			out.Alternatives = append(out.Alternatives, ProductMatch{
+				ProductID:  p.ID,
+				Name:       p.Name,
+				Confidence: out.ProductConfidence,
+				Reason:     reason,
+			})
+		}
+	}
+
+	// 4. Synonym-expanded + token-prefix fuzzy catalog match with supplier history prior boost.
 	if out.MatchedProductID == 0 && normDesc != "" {
+		var supHist map[string]SupplierProductStat
+		if supKey != "" && mem.SupplierHistory != nil {
+			supHist = mem.SupplierHistory[supKey]
+		}
+
 		scored := make([]ProductMatch, 0, len(products))
 		for _, p := range products {
-			nameSim := fuzzyScore(normDesc, NormalizeText(p.Name))
+			normProdName := NormalizeText(p.Name)
+			expProdName := ExpandSynonyms(p.Name, synonyms)
+			nameSim := math.Max(fuzzyScore(normDesc, normProdName), fuzzyScore(expandedDesc, expProdName))
+
 			descSim := 0.0
-			if p.Description != nil {
-				descSim = fuzzyScore(normDesc, NormalizeText(*p.Description)) * 0.92
+			if p.Description != nil && strings.TrimSpace(*p.Description) != "" {
+				normProdDesc := NormalizeText(*p.Description)
+				expProdDesc := ExpandSynonyms(*p.Description, synonyms)
+				descSim = math.Max(fuzzyScore(normDesc, normProdDesc), fuzzyScore(expandedDesc, expProdDesc)) * 0.92
 			}
+
 			best := math.Max(nameSim, descSim)
 			reason := "Product name similarity"
 			if descSim > nameSim {
 				reason = "Product description similarity"
 			}
+
+			if supHist != nil && best >= 0.28 {
+				if stat, ok := supHist[strconv.FormatInt(p.ID, 10)]; ok && stat.Count > 0 {
+					boost := supplierHistoryBoost(stat, now)
+					if boost > 0 {
+						best = math.Min(0.97, best+boost)
+						reason = "Product similarity + supplier history"
+					}
+				}
+			}
+
 			if best >= 0.35 {
 				scored = append(scored, ProductMatch{
 					ProductID:  p.ID,
@@ -497,11 +587,14 @@ func tokenOverlap(a, b string) float64 {
 			matched += 1.0
 			continue
 		}
-		// Partial fuzzy token match (e.g. "bananas" vs "banano", "naranjas" vs "naranja").
+		// Partial fuzzy or prefix token match (e.g. "bananas" vs "banano", "plat" vs "platano").
 		bestTok := 0.0
 		for wa := range setA {
 			if sim := levenshteinSimilarity(wa, wb); sim >= 0.68 && sim > bestTok {
 				bestTok = sim
+			}
+			if pSim := tokenPrefixScore(wa, wb); pSim > bestTok {
+				bestTok = pSim
 			}
 		}
 		matched += bestTok
@@ -567,4 +660,144 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func tokenPrefixScore(a, b string) float64 {
+	short, long := a, b
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	if len(short) < 3 || len(short) >= len(long) {
+		return 0
+	}
+	if !strings.HasPrefix(long, short) {
+		return 0
+	}
+	if len(short) >= 4 {
+		return 0.85
+	}
+	return 0.78
+}
+
+func lookupSupplierAlias(recName, recTaxDigits string, aliases map[string]int64) (int64, float64, string) {
+	if len(aliases) == 0 {
+		return 0, 0, ""
+	}
+	if len(recTaxDigits) >= 7 {
+		if id, ok := aliases[SupplierNITAliasKey(recTaxDigits)]; ok && id > 0 {
+			return id, 0.97, "Learned supplier NIT alias"
+		}
+	}
+	if recName != "" {
+		if id, ok := aliases[recName]; ok && id > 0 {
+			return id, 0.95, "Learned supplier alias"
+		}
+		if len(recName) >= 4 {
+			var bestID int64
+			var bestSim float64
+			for k, id := range aliases {
+				if strings.HasPrefix(k, "nit:") || len(k) < 4 || id <= 0 {
+					continue
+				}
+				if sim := fuzzyScore(recName, k); sim >= 0.85 && sim > bestSim {
+					bestSim = sim
+					bestID = id
+				}
+			}
+			if bestID > 0 {
+				return bestID, math.Min(0.92, bestSim), "Fuzzy learned supplier alias"
+			}
+		}
+	}
+	return 0, 0, ""
+}
+
+func lookupFuzzyProductAlias(normDesc, expandedDesc, supKey string, mem MemoryData, synonyms map[string]string, productByID map[int64]models.Product) (int64, float64, string) {
+	searchMap := func(aliases map[string]int64, threshold float64, reason string) (int64, float64, string) {
+		if len(aliases) == 0 {
+			return 0, 0, ""
+		}
+		var bestID int64
+		var bestSim float64
+		for key, pid := range aliases {
+			if len(key) < 5 {
+				continue
+			}
+			if _, exists := productByID[pid]; !exists {
+				continue
+			}
+			if !numericTokensCompatible(normDesc, key) {
+				continue
+			}
+			expKey := ExpandSynonyms(key, synonyms)
+			sim := math.Max(fuzzyScore(normDesc, key), fuzzyScore(expandedDesc, expKey))
+			if sim >= threshold && (sim > bestSim || (sim == bestSim && pid < bestID)) {
+				bestSim = sim
+				bestID = pid
+			}
+		}
+		if bestID > 0 {
+			return bestID, math.Min(0.95, bestSim), reason
+		}
+		return 0, 0, ""
+	}
+
+	if supKey != "" && mem.SupplierProductAliases != nil {
+		if id, sc, rsn := searchMap(mem.SupplierProductAliases[supKey], 0.82, "Fuzzy supplier alias"); id > 0 {
+			return id, sc, rsn
+		}
+	}
+	return searchMap(mem.ProductAliases, 0.85, "Fuzzy local alias")
+}
+
+// numericTokensCompatible blocks fuzzy-alias collisions between size/variant SKUs whose
+// standalone numeric tokens conflict (e.g. "vaso 5 blanco pau 50" vs "vaso 7 blanco pau 50").
+func numericTokensCompatible(a, b string) bool {
+	numsA := extractStandaloneNumbers(a)
+	numsB := extractStandaloneNumbers(b)
+	if len(numsA) == 0 || len(numsB) == 0 {
+		return true
+	}
+	// Every standalone number in the smaller set must appear in the larger set, and equal-sized
+	// sets must match identically so shared pack counts (e.g. "50") cannot mask size conflicts ("5" vs "7").
+	small, large := numsA, numsB
+	if len(small) > len(large) {
+		small, large = large, small
+	}
+	for n := range small {
+		if _, ok := large[n]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func extractStandaloneNumbers(s string) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, tok := range strings.Fields(s) {
+		allDigits := true
+		for _, r := range tok {
+			if r < '0' || r > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits && tok != "" {
+			out[tok] = struct{}{}
+		}
+	}
+	return out
+}
+
+func supplierHistoryBoost(stat SupplierProductStat, now time.Time) float64 {
+	if stat.Count <= 0 {
+		return 0
+	}
+	freq := math.Min(1.0, math.Log1p(float64(stat.Count))/math.Log1p(10.0))
+	recency := 0.75
+	if !stat.LastSeen.IsZero() {
+		days := math.Max(0, now.Sub(stat.LastSeen).Hours()/24.0)
+		recency = 0.5 + 0.5*math.Exp(-days/90.0)
+	}
+	return 0.14 * freq * recency
 }

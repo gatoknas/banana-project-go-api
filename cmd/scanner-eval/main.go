@@ -21,15 +21,16 @@ import (
 )
 
 type evalCLIOptions struct {
-	datasetDir  string
-	catalogPath string
-	skipExtract bool
-	ollamaURL   string
-	model       string
-	memoryMode  string
-	memoryPath  string
-	jsonOut     string
-	verbose     bool
+	datasetDir   string
+	catalogPath  string
+	skipExtract  bool
+	ollamaURL    string
+	model        string
+	memoryMode   string
+	memoryPath   string
+	synonymsPath string
+	jsonOut      string
+	verbose      bool
 }
 
 func parseEvalConfig(args []string) (evalCLIOptions, error) {
@@ -44,6 +45,7 @@ func parseEvalConfig(args []string) (evalCLIOptions, error) {
 	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name (used in full mode)")
 	fs.StringVar(&cfg.memoryMode, "memory-mode", receiptscanner.EvalMemoryCold, "Memory mode: cold (no leakage), online (chronological replay), or file")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Path to memory.json when -memory-mode=file")
+	fs.StringVar(&cfg.synonymsPath, "synonyms", "", "Optional path to custom editable synonyms.json")
 	fs.StringVar(&cfg.jsonOut, "json", "", "Optional JSON report destination path ('-' writes JSON to stdout)")
 	fs.BoolVar(&cfg.verbose, "verbose", false, "Print per-item product mismatches in the console table")
 
@@ -88,6 +90,13 @@ func runEval(ctx context.Context, cfg evalCLIOptions, extractor receiptscanner.E
 			return receiptscanner.EvalReport{}, fmt.Errorf("failed to load memory file: %w", memErr)
 		}
 		initialMem = memStore.Snapshot()
+	}
+	if cfg.synonymsPath != "" {
+		synStore, synErr := receiptscanner.NewSynonymStore(cfg.synonymsPath)
+		if synErr != nil {
+			return receiptscanner.EvalReport{}, fmt.Errorf("failed to load synonyms file: %w", synErr)
+		}
+		initialMem.Synonyms = synStore.Snapshot()
 	}
 
 	if !cfg.skipExtract && extractor == nil {

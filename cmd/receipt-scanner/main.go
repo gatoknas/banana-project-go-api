@@ -31,13 +31,14 @@ var embeddedUIHTML []byte
 var embeddedFaviconPNG []byte
 
 type config struct {
-	addr       string
-	ollamaURL  string
-	model      string
-	targetAPI  string
-	memoryPath string
-	datasetDir string
-	openApp    bool
+	addr         string
+	ollamaURL    string
+	model        string
+	targetAPI    string
+	memoryPath   string
+	synonymsPath string
+	datasetDir   string
+	openApp      bool
 }
 
 func parseConfig(args []string) (config, error) {
@@ -48,6 +49,7 @@ func parseConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name")
 	fs.StringVar(&cfg.targetAPI, "target", "https://api.ayurami.com", "Default target Ayurami API base URL")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Optional custom path for local alias/conversion memory JSON")
+	fs.StringVar(&cfg.synonymsPath, "synonyms", "", "Optional custom path for editable local synonyms JSON")
 	fs.StringVar(&cfg.datasetDir, "dataset", "", "Optional custom directory for local golden dataset capture")
 	fs.BoolVar(&cfg.openApp, "open", false, "Open the companion UI in your default browser on startup")
 	if err := fs.Parse(args); err != nil {
@@ -73,6 +75,11 @@ func main() {
 		logger.Fatal("failed to initialize local scanner memory", zap.Error(err))
 	}
 
+	synStore, err := receiptscanner.NewSynonymStore(cfg.synonymsPath)
+	if err != nil {
+		logger.Fatal("failed to initialize local synonyms dictionary", zap.Error(err))
+	}
+
 	datasetStore, err := receiptscanner.NewDatasetStore(cfg.datasetDir)
 	if err != nil {
 		logger.Fatal("failed to initialize local golden dataset store", zap.Error(err))
@@ -83,6 +90,7 @@ func main() {
 	srv := receiptscanner.NewServer(extractor, apiClient, memStore, embeddedUIHTML, logger)
 	srv.SetFavicon(embeddedFaviconPNG)
 	srv.SetDataset(datasetStore)
+	srv.SetSynonyms(synStore)
 
 	httpServer := &http.Server{
 		Addr:              cfg.addr,
@@ -97,6 +105,7 @@ func main() {
 		zap.String("model", cfg.model),
 		zap.String("default_target_api", cfg.targetAPI),
 		zap.String("memory_file", memStore.Path()),
+		zap.String("synonyms_file", synStore.Path()),
 		zap.String("dataset_dir", datasetStore.Dir()),
 	)
 	fmt.Printf("\n  Ayurami Local AI Receipt Scanner -> %s\n\n", url)

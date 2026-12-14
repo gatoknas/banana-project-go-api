@@ -44,8 +44,8 @@ func TestParseEvalConfig(t *testing.T) {
 			wantMemoryMode: receiptscanner.EvalMemoryCold,
 		},
 		{
-			name:           "Skip-extract online mode with JSON output",
-			args:           []string{"-skip-extract", "-memory-mode", "online", "-json", "report.json", "-verbose"},
+			name:           "Skip-extract online mode with JSON output and synonyms",
+			args:           []string{"-skip-extract", "-memory-mode", "online", "-synonyms", "syn.json", "-json", "report.json", "-verbose"},
 			wantSkip:       true,
 			wantMemoryMode: receiptscanner.EvalMemoryOnline,
 			wantJSONOut:    "report.json",

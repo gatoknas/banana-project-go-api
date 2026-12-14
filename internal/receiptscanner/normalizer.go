@@ -125,6 +125,8 @@ type PurchaseSubmissionItem struct {
 // PurchaseSubmission represents the final user-confirmed purchase payload.
 type PurchaseSubmission struct {
 	ScanID                  string                   `json:"scanId,omitempty"`
+	RawSupplierName         string                   `json:"rawSupplierName,omitempty"`
+	RawSupplierTaxID        string                   `json:"rawSupplierTaxId,omitempty"`
 	SupplierID              int64                    `json:"supplierId"`
 	PurchaseDate            string                   `json:"purchaseDate"`
 	InvoiceNumber           string                   `json:"invoiceNumber"`

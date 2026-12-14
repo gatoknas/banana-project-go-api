@@ -58,21 +58,21 @@ func TestEvaluateDataset(t *testing.T) {
 		},
 	}
 
-	// Sample 2: cryptic alias "GUINEO VERDE" -> product 15 (cold misses; online learns after sample 2 -> hits sample 3).
+	// Sample 2: cryptic SKU alias "REF XYZ 9988" -> product 15 (cold misses; online learns after sample 2 -> hits sample 3).
 	aliasRaw := ExtractedReceipt{
 		SupplierName:  "VERGREEN S.A.S.",
 		SupplierTaxID: "901246091-5",
 		PurchaseDate:  "2026-12-13",
 		DeclaredTotal: 10000,
 		Items: []ExtractedItem{
-			{RawDescription: "GUINEO VERDE", Quantity: 2, RawUnit: "kg", UnitCost: 5000, LineTotal: 10000},
+			{RawDescription: "REF XYZ 9988", Quantity: 2, RawUnit: "kg", UnitCost: 5000, LineTotal: 10000},
 		},
 	}
 	aliasConfirmed := PurchaseSubmission{
 		SupplierID:   8,
 		PurchaseDate: "2026-12-13",
 		Items: []PurchaseSubmissionItem{
-			{RawDescription: "GUINEO VERDE", ProductID: 15, QuantityPurchased: 2, UnitCost: 5000, ConversionFactor: 1},
+			{RawDescription: "REF XYZ 9988", ProductID: 15, QuantityPurchased: 2, UnitCost: 5000, ConversionFactor: 1},
 		},
 	}
 
@@ -144,7 +144,7 @@ func TestEvaluateDataset(t *testing.T) {
 			cfg: EvalConfig{
 				SkipExtract: true,
 				MemoryMode:  EvalMemoryFile,
-				InitialMem:  MemoryData{ProductAliases: map[string]int64{"guineo verde": 15}},
+				InitialMem:  MemoryData{ProductAliases: map[string]int64{"ref xyz 9988": 15}},
 				NowFunc:     func() time.Time { return fixedNow },
 			},
 			wantTop1Correct: 1,

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/service"
 )
 
@@ -39,6 +40,8 @@ type mockAyuramiClient struct {
 	loginErr         error
 	catalog          CatalogSnapshot
 	catalogErr       error
+	purchasesByID    map[int64]models.Purchase
+	fetchPurErr      error
 	createSupID      int64
 	createSupErr     error
 	createProdID     int64
@@ -62,6 +65,18 @@ func (m *mockAyuramiClient) FetchCatalog(ctx context.Context) (CatalogSnapshot, 
 		return CatalogSnapshot{}, ErrNotAuthenticated
 	}
 	return m.catalog, m.catalogErr
+}
+func (m *mockAyuramiClient) FetchPurchase(ctx context.Context, id int64) (models.Purchase, error) {
+	if !m.status.Authenticated {
+		return models.Purchase{}, ErrNotAuthenticated
+	}
+	if m.fetchPurErr != nil {
+		return models.Purchase{}, m.fetchPurErr
+	}
+	if p, ok := m.purchasesByID[id]; ok {
+		return p, nil
+	}
+	return models.Purchase{ID: id}, nil
 }
 func (m *mockAyuramiClient) CreateSupplier(ctx context.Context, req service.SupplierRequest) (int64, error) {
 	return m.createSupID, m.createSupErr
@@ -508,6 +523,73 @@ func TestServerGoldenDatasetCapture(t *testing.T) {
 				if len(cat.Products) != tt.wantCatalogCnt {
 					t.Errorf("catalog products = %d, want %d", len(cat.Products), tt.wantCatalogCnt)
 				}
+			}
+		})
+	}
+}
+
+func TestServerBackfillHistoryAndSynonyms(t *testing.T) {
+	fixedDate := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name           string
+		purchases      []models.Purchase
+		fetchErr       error
+		wantRecorded   int
+		wantHistCount  int
+		wantNeedAfter  bool
+	}{
+		{
+			name: "Backfills purchase details via FetchPurchase once",
+			purchases: []models.Purchase{
+				{ID: 42, SupplierID: 8, PurchaseDate: fixedDate},
+				{ID: 43, SupplierID: 8, PurchaseDate: fixedDate, Details: []models.PurchaseDetail{{ProductID: 15, QuantityPurchased: 1}}},
+			},
+			wantRecorded:  2,
+			wantHistCount: 2,
+			wantNeedAfter: false,
+		},
+		{
+			name:          "Empty purchases list is a no-op",
+			purchases:     nil,
+			wantRecorded:  0,
+			wantHistCount: 0,
+			wantNeedAfter: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api := &mockAyuramiClient{
+				status:      AuthStatus{Authenticated: true, BaseURL: "https://api.ayurami.com", Username: "admin"},
+				catalog:     testCatalog(),
+				fetchPurErr: tt.fetchErr,
+				purchasesByID: map[int64]models.Purchase{
+					42: {
+						ID:           42,
+						SupplierID:   8,
+						PurchaseDate: fixedDate,
+						Details:      []models.PurchaseDetail{{ProductID: 15, QuantityPurchased: 4}},
+					},
+				},
+			}
+			srv := newTestServer(t, &mockExtractor{version: "0.40.22"}, api)
+			synStore, err := NewSynonymStore(filepath.Join(t.TempDir(), "synonyms.json"))
+			if err != nil {
+				t.Fatalf("NewSynonymStore() error = %v", err)
+			}
+			srv.SetSynonyms(synStore)
+
+			got := srv.BackfillHistory(context.Background(), tt.purchases)
+			if got != tt.wantRecorded {
+				t.Errorf("BackfillHistory() = %d, want %d", got, tt.wantRecorded)
+			}
+			if srv.memory.NeedsHistoryBackfill() != tt.wantNeedAfter {
+				t.Errorf("NeedsHistoryBackfill() = %v, want %v", srv.memory.NeedsHistoryBackfill(), tt.wantNeedAfter)
+			}
+			snap := srv.memory.Snapshot()
+			if snap.SupplierHistory["8"]["15"].Count != tt.wantHistCount {
+				t.Errorf("SupplierHistory[8][15].Count = %d, want %d", snap.SupplierHistory["8"]["15"].Count, tt.wantHistCount)
 			}
 		})
 	}
