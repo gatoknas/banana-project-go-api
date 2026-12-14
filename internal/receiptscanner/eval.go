@@ -26,6 +26,7 @@ type EvalConfig struct {
 	ModelName   string
 	Embedder    Embedder
 	EmbedCache  *EmbeddingCache
+	Reranker    Reranker
 	NowFunc     func() time.Time
 }
 
@@ -97,6 +98,7 @@ type EvalReport struct {
 	MemoryMode    string             `json:"memoryMode"`
 	Model         string             `json:"model,omitempty"`
 	EmbedModel    string             `json:"embedModel,omitempty"`
+	RerankModel   string             `json:"rerankModel,omitempty"`
 	SamplesTotal  int                `json:"samplesTotal"`
 	SamplesFailed int                `json:"samplesFailed"`
 	Summary       EvalSummary        `json:"summary"`
@@ -123,6 +125,10 @@ func EvaluateDataset(ctx context.Context, samples []LoadedSample, catalog Catalo
 	if cfg.Embedder != nil {
 		embedModel = cfg.Embedder.Model()
 	}
+	rerankModel := ""
+	if cfg.Reranker != nil {
+		rerankModel = cfg.Reranker.Model()
+	}
 
 	report := EvalReport{
 		GeneratedAt:  nowFn().UTC(),
@@ -130,6 +136,7 @@ func EvaluateDataset(ctx context.Context, samples []LoadedSample, catalog Catalo
 		MemoryMode:   memMode,
 		Model:        cfg.ModelName,
 		EmbedModel:   embedModel,
+		RerankModel:  rerankModel,
 		SamplesTotal: len(samples),
 		Samples:      make([]SampleEvalResult, 0, len(samples)),
 	}
@@ -213,6 +220,9 @@ func EvaluateDataset(ctx context.Context, samples []LoadedSample, catalog Catalo
 			}
 		}
 		matched := MatchReceiptWithContext(norm, catalog, curMem, semCtx)
+		if cfg.Reranker != nil && len(catalog.Products) > 0 && len(matched.Items) > 0 {
+			_, _ = ApplyReranker(ctx, cfg.Reranker, &matched, catalog, curMem)
+		}
 
 		elapsed := time.Since(start).Seconds()
 		sr.LatencySeconds = roundMetric(elapsed, 4)
@@ -326,6 +336,9 @@ func FormatEvalTable(report EvalReport, verbose bool) string {
 	}
 	if report.EmbedModel != "" {
 		fmt.Fprintf(&b, " | Embed: %s", report.EmbedModel)
+	}
+	if report.RerankModel != "" {
+		fmt.Fprintf(&b, " | Rerank: %s", report.RerankModel)
 	}
 	fmt.Fprintf(&b, "\nSamples: %d evaluated, %d failed (%d total)\n\n", evaluated, report.SamplesFailed, report.SamplesTotal)
 

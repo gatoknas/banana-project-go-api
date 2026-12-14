@@ -123,13 +123,14 @@ func TestEvaluateDataset(t *testing.T) {
 			wantLineExact:   1,
 		},
 		{
-			name:    "Skip-extract cold mode with semantic embedder records EmbedModel",
+			name:    "Skip-extract cold mode with semantic embedder and reranker",
 			samples: []LoadedSample{makeSample("s1_emb", cleanRaw, cleanConfirmed, imgPath)},
 			cfg: EvalConfig{
 				SkipExtract: true,
 				MemoryMode:  EvalMemoryCold,
 				ModelName:   DefaultModelName,
 				Embedder:    &mockEmbedder{model: "bge-m3"},
+				Reranker:    &mockReranker{model: DefaultModelName},
 				NowFunc:     func() time.Time { return fixedNow },
 			},
 			wantTop1Correct: 2,

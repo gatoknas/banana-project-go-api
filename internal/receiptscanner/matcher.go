@@ -17,6 +17,14 @@ const (
 	MatchStatusCandidate = "candidate"
 )
 
+// MatchSource communicates which matcher stage produced the product selection.
+const (
+	MatchSourceMemory   = "memory"
+	MatchSourceSemantic = "semantic"
+	MatchSourceReranker = "reranker"
+	MatchSourceFuzzy    = "fuzzy"
+)
+
 // SupplierMatch describes a candidate match against the live suppliers catalog.
 type SupplierMatch struct {
 	SupplierID  int64   `json:"supplierId"`
@@ -49,6 +57,7 @@ type MatchedItem struct {
 	ProductStatus      string         `json:"productStatus"`
 	MatchedProductID   int64          `json:"matchedProductId"`
 	ProductConfidence  float64        `json:"productConfidence"`
+	ProductMatchSource string         `json:"productMatchSource,omitempty"`
 	ProductMatchReason string         `json:"productMatchReason"`
 	Alternatives       []ProductMatch `json:"alternatives"`
 	MatchedUnitID      int64          `json:"matchedUnitId"`
@@ -280,6 +289,7 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 					out.ProductStatus = MatchStatusMatched
 					out.MatchedProductID = p.ID
 					out.ProductConfidence = 1.0
+					out.ProductMatchSource = MatchSourceMemory
 					out.ProductMatchReason = "Remembered supplier alias"
 					out.Alternatives = append(out.Alternatives, ProductMatch{
 						ProductID:  p.ID,
@@ -299,6 +309,7 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 				out.ProductStatus = MatchStatusMatched
 				out.MatchedProductID = p.ID
 				out.ProductConfidence = 0.98
+				out.ProductMatchSource = MatchSourceMemory
 				out.ProductMatchReason = "Remembered local alias"
 				out.Alternatives = append(out.Alternatives, ProductMatch{
 					ProductID:  p.ID,
@@ -316,6 +327,7 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 			p := productByID[pid]
 			out.MatchedProductID = p.ID
 			out.ProductConfidence = roundCurrency(score)
+			out.ProductMatchSource = MatchSourceMemory
 			out.ProductMatchReason = reason
 			if score >= 0.86 {
 				out.ProductStatus = MatchStatusMatched
@@ -340,7 +352,12 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 		extractedUnitID := resolveExplicitUnitID(it.RawUnit, it.CleanDescription, units)
 		hasSemantic := sem != nil && len(itemVec) > 0 && len(sem.ProductVectors) > 0
 
-		scored := make([]ProductMatch, 0, len(products))
+		type rankedCandidate struct {
+			match     ProductMatch
+			source    string
+			rankScore float64
+		}
+		ranked := make([]rankedCandidate, 0, len(products))
 		for _, p := range products {
 			normProdName := NormalizeText(p.Name)
 			expProdName := ExpandSynonyms(p.Name, synonyms)
@@ -360,14 +377,16 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 				fuzzySim *= 0.65
 			}
 			reason := "Product name similarity"
+			source := MatchSourceFuzzy
 			if descSim > nameSim {
 				reason = "Product description similarity"
 			}
 
 			base := fuzzySim
+			rawCos := 0.0
 			if hasSemantic {
 				if pVec, ok := sem.ProductVectors[p.ID]; ok && len(pVec) > 0 {
-					rawCos := CosineSimilarity(itemVec, pVec)
+					rawCos = CosineSimilarity(itemVec, pVec)
 					calSem := calibrateSemanticScore(rawCos, sem.Model)
 					if !numCompat {
 						calSem *= 0.25
@@ -385,6 +404,7 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 							base = math.Max(weighted, fuzzySim)
 						}
 						if calSem >= 0.42 && calSem > fuzzySim {
+							source = MatchSourceSemantic
 							if fuzzySim >= 0.35 {
 								reason = "Hybrid semantic + fuzzy match"
 							} else {
@@ -408,36 +428,55 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 				best = math.Min(0.97, best+0.05)
 			}
 
-			if best >= 0.35 {
-				scored = append(scored, ProductMatch{
-					ProductID:  p.ID,
-					Name:       p.Name,
-					Confidence: roundCurrency(best),
-					Reason:     reason,
+			// Retain top-5 candidates for downstream LLM re-ranking even when calibrated confidence
+			// is below the direct match threshold (e.g. conceptual paraphrases below cosine floor).
+			rankScore := best
+			if hasSemantic && numCompat && rawCos > 0.25 {
+				// Use raw semantic cosine strictly as a secondary ranking key when best is low.
+				semRank := rawCos * 0.34
+				if semRank > rankScore {
+					rankScore = semRank
+				}
+			}
+			if best >= 0.35 || rankScore >= 0.12 {
+				ranked = append(ranked, rankedCandidate{
+					match: ProductMatch{
+						ProductID:  p.ID,
+						Name:       p.Name,
+						Confidence: roundCurrency(best),
+						Reason:     reason,
+					},
+					source:    source,
+					rankScore: rankScore,
 				})
 			}
 		}
-		sort.Slice(scored, func(i, j int) bool {
-			if scored[i].Confidence == scored[j].Confidence {
-				return scored[i].ProductID < scored[j].ProductID
+		sort.Slice(ranked, func(i, j int) bool {
+			if ranked[i].rankScore == ranked[j].rankScore {
+				return ranked[i].match.ProductID < ranked[j].match.ProductID
 			}
-			return scored[i].Confidence > scored[j].Confidence
+			return ranked[i].rankScore > ranked[j].rankScore
 		})
-		if len(scored) > 5 {
-			scored = scored[:5]
+		if len(ranked) > 5 {
+			ranked = ranked[:5]
+		}
+		scored := make([]ProductMatch, len(ranked))
+		for i, rc := range ranked {
+			scored[i] = rc.match
 		}
 		out.Alternatives = scored
-		if len(scored) > 0 {
-			top := scored[0]
-			out.ProductConfidence = top.Confidence
-			out.ProductMatchReason = top.Reason
+		if len(ranked) > 0 && ranked[0].match.Confidence >= 0.35 {
+			top := ranked[0]
+			out.ProductConfidence = top.match.Confidence
+			out.ProductMatchReason = top.match.Reason
+			out.ProductMatchSource = top.source
 			switch {
-			case top.Confidence >= 0.78:
+			case top.match.Confidence >= 0.78:
 				out.ProductStatus = MatchStatusMatched
-				out.MatchedProductID = top.ProductID
-			case top.Confidence >= 0.48:
+				out.MatchedProductID = top.match.ProductID
+			case top.match.Confidence >= 0.48:
 				out.ProductStatus = MatchStatusSuggested
-				out.MatchedProductID = top.ProductID
+				out.MatchedProductID = top.match.ProductID
 			default:
 				out.ProductStatus = MatchStatusCandidate
 			}

@@ -28,6 +28,7 @@ type evalCLIOptions struct {
 	model          string
 	embedModel     string
 	embedCachePath string
+	rerank         bool
 	memoryMode     string
 	memoryPath     string
 	synonymsPath   string
@@ -47,6 +48,7 @@ func parseEvalConfig(args []string) (evalCLIOptions, error) {
 	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name (used in full mode)")
 	fs.StringVar(&cfg.embedModel, "embed-model", "", "Optional local Ollama embedding model (e.g. bge-m3, qwen3-embedding:0.6b; empty or 'none' = fuzzy-only)")
 	fs.StringVar(&cfg.embedCachePath, "embed-cache", "", "Optional catalog embedding cache JSON path")
+	fs.BoolVar(&cfg.rerank, "rerank", false, "Enable batched text-only LLM re-ranker over top-5 candidates for uncertain lines")
 	fs.StringVar(&cfg.memoryMode, "memory-mode", receiptscanner.EvalMemoryCold, "Memory mode: cold (no leakage), online (chronological replay), or file")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Path to memory.json when -memory-mode=file")
 	fs.StringVar(&cfg.synonymsPath, "synonyms", "", "Optional path to custom editable synonyms.json")
@@ -121,6 +123,11 @@ func runEval(ctx context.Context, cfg evalCLIOptions, extractor receiptscanner.E
 		}
 	}
 
+	var reranker receiptscanner.Reranker
+	if cfg.rerank {
+		reranker = receiptscanner.NewOllamaReranker(cfg.ollamaURL, cfg.model, nil, zap.NewNop())
+	}
+
 	report := receiptscanner.EvaluateDataset(ctx, samples, catalog, extractor, receiptscanner.EvalConfig{
 		SkipExtract: cfg.skipExtract,
 		MemoryMode:  cfg.memoryMode,
@@ -128,6 +135,7 @@ func runEval(ctx context.Context, cfg evalCLIOptions, extractor receiptscanner.E
 		ModelName:   cfg.model,
 		Embedder:    embedder,
 		EmbedCache:  embedCache,
+		Reranker:    reranker,
 	})
 
 	if cfg.jsonOut == "-" {

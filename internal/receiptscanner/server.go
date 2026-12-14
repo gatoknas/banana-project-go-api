@@ -36,6 +36,7 @@ type Server struct {
 	extractor  Extractor
 	embedder   Embedder
 	embedCache *EmbeddingCache
+	reranker   Reranker
 	apiClient  AyuramiClient
 	memory     *MemoryStore
 	synonyms   *SynonymStore
@@ -89,6 +90,11 @@ func (s *Server) SetSynonyms(ss *SynonymStore) {
 func (s *Server) SetEmbedder(embedder Embedder, cache *EmbeddingCache) {
 	s.embedder = embedder
 	s.embedCache = cache
+}
+
+// SetReranker attaches a local text-only LLM Reranker for resolving uncertain product lines.
+func (s *Server) SetReranker(reranker Reranker) {
+	s.reranker = reranker
 }
 
 // Handler returns the configured http.Handler for the companion app.
@@ -152,6 +158,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if s.embedder != nil {
 		embedModel = s.embedder.Model()
 	}
+	rerankModel := ""
+	if s.reranker != nil {
+		rerankModel = s.reranker.Model()
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":        "ok",
@@ -160,6 +170,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ollamaError":   ollamaErr,
 		"model":         model,
 		"embedModel":    embedModel,
+		"rerankModel":   rerankModel,
 		"auth":          s.apiClient.Status(),
 	})
 }
@@ -290,6 +301,14 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	matched := MatchReceiptWithContext(norm, catalog, mem, semCtx)
+	if s.reranker != nil && len(catalog.Products) > 0 && len(matched.Items) > 0 {
+		rrCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		_, rrErr := ApplyReranker(rrCtx, s.reranker, &matched, catalog, mem)
+		cancel()
+		if rrErr != nil {
+			s.logger.Warn("LLM re-ranker failed; keeping hybrid matching results", zap.Error(rrErr))
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"scanId":         scanID,
 		"meta":           meta,
