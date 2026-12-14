@@ -24,6 +24,8 @@ type EvalConfig struct {
 	MemoryMode  string
 	InitialMem  MemoryData
 	ModelName   string
+	Embedder    Embedder
+	EmbedCache  *EmbeddingCache
 	NowFunc     func() time.Time
 }
 
@@ -94,6 +96,7 @@ type EvalReport struct {
 	Mode          string             `json:"mode"`
 	MemoryMode    string             `json:"memoryMode"`
 	Model         string             `json:"model,omitempty"`
+	EmbedModel    string             `json:"embedModel,omitempty"`
 	SamplesTotal  int                `json:"samplesTotal"`
 	SamplesFailed int                `json:"samplesFailed"`
 	Summary       EvalSummary        `json:"summary"`
@@ -116,11 +119,17 @@ func EvaluateDataset(ctx context.Context, samples []LoadedSample, catalog Catalo
 		mode = "skip-extract"
 	}
 
+	embedModel := ""
+	if cfg.Embedder != nil {
+		embedModel = cfg.Embedder.Model()
+	}
+
 	report := EvalReport{
 		GeneratedAt:  nowFn().UTC(),
 		Mode:         mode,
 		MemoryMode:   memMode,
 		Model:        cfg.ModelName,
+		EmbedModel:   embedModel,
 		SamplesTotal: len(samples),
 		Samples:      make([]SampleEvalResult, 0, len(samples)),
 	}
@@ -197,7 +206,13 @@ func EvaluateDataset(ctx context.Context, samples []LoadedSample, catalog Catalo
 			refTime = nowFn().UTC()
 		}
 		norm := NormalizeAndValidate(raw, refTime)
-		matched := MatchReceipt(norm, catalog, curMem)
+		var semCtx *SemanticContext
+		if cfg.Embedder != nil && len(catalog.Products) > 0 && len(norm.Items) > 0 {
+			if built, embErr := BuildSemanticContext(ctx, cfg.Embedder, cfg.EmbedCache, norm, catalog.Products, curMem.Synonyms); embErr == nil {
+				semCtx = built
+			}
+		}
+		matched := MatchReceiptWithContext(norm, catalog, curMem, semCtx)
 
 		elapsed := time.Since(start).Seconds()
 		sr.LatencySeconds = roundMetric(elapsed, 4)
@@ -308,6 +323,9 @@ func FormatEvalTable(report EvalReport, verbose bool) string {
 	fmt.Fprintf(&b, "Mode: %s | Memory: %s", report.Mode, report.MemoryMode)
 	if report.Model != "" {
 		fmt.Fprintf(&b, " | Model: %s", report.Model)
+	}
+	if report.EmbedModel != "" {
+		fmt.Fprintf(&b, " | Embed: %s", report.EmbedModel)
 	}
 	fmt.Fprintf(&b, "\nSamples: %d evaluated, %d failed (%d total)\n\n", evaluated, report.SamplesFailed, report.SamplesTotal)
 

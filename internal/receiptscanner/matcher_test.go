@@ -372,3 +372,119 @@ func TestMatcherMemoryV2AndSynonyms(t *testing.T) {
 		})
 	}
 }
+
+func TestHybridSemanticScoringAndUnitCompatibility(t *testing.T) {
+	cat := CatalogSnapshot{
+		Suppliers: []models.Supplier{{ID: 8, CompanyName: "vergreen sas", TaxID: strPtr("901246091-5")}},
+		Products: []models.Product{
+			{ID: 44, Name: "Vaso 7 blanco", UnitOfMeasureID: 1},
+			{ID: 45, Name: "Vaso 5 blanco", UnitOfMeasureID: 1},
+			{ID: 60, Name: "Aguacate Hass", UnitOfMeasureID: 3},
+			{ID: 70, Name: "Pulpa mora kg", UnitOfMeasureID: 3},
+			{ID: 71, Name: "Pulpa mora caja", UnitOfMeasureID: 2},
+		},
+		UnitsOfMeasure: []models.UnitOfMeasure{
+			{ID: 1, Name: "Unidad", Abbreviation: "und"},
+			{ID: 2, Name: "Caja", Abbreviation: "cj"},
+			{ID: 3, Name: "Kilogramo", Abbreviation: "kg"},
+		},
+	}
+
+	tests := []struct {
+		name             string
+		item             NormalizedItem
+		sem              *SemanticContext
+		wantProdID       int64
+		wantStatus       string
+		wantReasonSubstr string
+	}{
+		{
+			name: "Semantic embedding resolves zero-overlap regional synonym Palta -> Aguacate",
+			item: NormalizedItem{RawDescription: "PALTA", CleanDescription: "PALTA", RawUnit: "kg", Quantity: 2, UnitCost: 8000},
+			sem: &SemanticContext{
+				Model: "bge-m3",
+				ProductVectors: map[int64][]float32{
+					60: normalizeVector([]float32{0.85, 0.52, 0.0}),
+					44: normalizeVector([]float32{0.0, 0.0, 1.0}),
+				},
+				ItemVectors: [][]float32{normalizeVector([]float32{0.92, 0.39, 0.0})},
+			},
+			wantProdID:       60,
+			wantStatus:       MatchStatusMatched,
+			wantReasonSubstr: "Semantic",
+		},
+		{
+			name: "Unit compatibility boost picks Caja variant when receipt specifies caja",
+			item: NormalizedItem{RawDescription: "PULPA MORA", CleanDescription: "PULPA MORA", RawUnit: "caja", Quantity: 1, UnitCost: 25000},
+			sem:  nil,
+			wantProdID: 71,
+			wantStatus: MatchStatusMatched,
+		},
+		{
+			name: "Numeric SKU guard keeps Vaso 5 matched to ID 45 even if Vaso 7 has 0.99 semantic cosine",
+			item: NormalizedItem{RawDescription: "VASO 5 BLANCO", CleanDescription: "VASO 5 BLANCO", RawUnit: "und", Quantity: 1, UnitCost: 7000},
+			sem: &SemanticContext{
+				Model: "bge-m3",
+				ProductVectors: map[int64][]float32{
+					44: normalizeVector([]float32{0.99, 0.14}),
+					45: normalizeVector([]float32{0.95, 0.31}),
+				},
+				ItemVectors: [][]float32{normalizeVector([]float32{0.99, 0.14})},
+			},
+			wantProdID: 45,
+			wantStatus: MatchStatusMatched,
+		},
+		{
+			name: "Below noise-floor cosine keeps unknown product as candidate (0% false confident)",
+			item: NormalizedItem{RawDescription: "CANDELABRO BRONCE", CleanDescription: "CANDELABRO BRONCE", RawUnit: "und", Quantity: 1, UnitCost: 50000},
+			sem: &SemanticContext{
+				Model: "bge-m3",
+				ProductVectors: map[int64][]float32{
+					60: normalizeVector([]float32{0.35, 0.94}),
+				},
+				ItemVectors: [][]float32{normalizeVector([]float32{1.0, 0.0})},
+			},
+			wantProdID: 0,
+			wantStatus: MatchStatusCandidate,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			norm := NormalizedReceipt{SupplierName: "VERGREEN S.A.S.", SupplierTaxID: "901246091-5", Items: []NormalizedItem{tt.item}}
+			got := MatchReceiptWithContext(norm, cat, MemoryData{}, tt.sem)
+			it := got.Items[0]
+			if it.MatchedProductID != tt.wantProdID {
+				t.Errorf("MatchedProductID = %d, want %d (status=%s conf=%.2f reason=%s)", it.MatchedProductID, tt.wantProdID, it.ProductStatus, it.ProductConfidence, it.ProductMatchReason)
+			}
+			if it.ProductStatus != tt.wantStatus {
+				t.Errorf("ProductStatus = %q, want %q (conf=%.2f reason=%s)", it.ProductStatus, tt.wantStatus, it.ProductConfidence, it.ProductMatchReason)
+			}
+			if tt.wantReasonSubstr != "" && !strings.Contains(it.ProductMatchReason, tt.wantReasonSubstr) {
+				t.Errorf("ProductMatchReason = %q, want substring %q", it.ProductMatchReason, tt.wantReasonSubstr)
+			}
+		})
+	}
+
+	// Verify model-specific semantic calibration boundaries.
+	calTests := []struct {
+		name   string
+		cos    float64
+		model  string
+		wantLo float64
+		wantHi float64
+	}{
+		{name: "bge-m3 noise floor clamps to 0", cos: 0.43, model: "bge-m3", wantLo: 0, wantHi: 0},
+		{name: "bge-m3 high cosine saturates at 1", cos: 0.80, model: "bge-m3", wantLo: 1, wantHi: 1},
+		{name: "qwen3-embedding noise floor clamps to 0", cos: 0.64, model: "qwen3-embedding:0.6b", wantLo: 0, wantHi: 0},
+		{name: "qwen3-embedding midpoint scales linearly", cos: 0.755, model: "qwen3-embedding:0.6b", wantLo: 0.45, wantHi: 0.55},
+	}
+	for _, ct := range calTests {
+		t.Run(ct.name, func(t *testing.T) {
+			got := calibrateSemanticScore(ct.cos, ct.model)
+			if got < ct.wantLo-1e-6 || got > ct.wantHi+1e-6 {
+				t.Errorf("calibrateSemanticScore(%v, %q) = %v, want [%v, %v]", ct.cos, ct.model, got, ct.wantLo, ct.wantHi)
+			}
+		})
+	}
+}

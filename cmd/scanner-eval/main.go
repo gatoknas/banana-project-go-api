@@ -21,16 +21,18 @@ import (
 )
 
 type evalCLIOptions struct {
-	datasetDir   string
-	catalogPath  string
-	skipExtract  bool
-	ollamaURL    string
-	model        string
-	memoryMode   string
-	memoryPath   string
-	synonymsPath string
-	jsonOut      string
-	verbose      bool
+	datasetDir     string
+	catalogPath    string
+	skipExtract    bool
+	ollamaURL      string
+	model          string
+	embedModel     string
+	embedCachePath string
+	memoryMode     string
+	memoryPath     string
+	synonymsPath   string
+	jsonOut        string
+	verbose        bool
 }
 
 func parseEvalConfig(args []string) (evalCLIOptions, error) {
@@ -43,6 +45,8 @@ func parseEvalConfig(args []string) (evalCLIOptions, error) {
 	fs.BoolVar(&cfg.skipExtract, "skip-extract", false, "Reuse stored rawExtraction instead of re-running Ollama vision extraction")
 	fs.StringVar(&cfg.ollamaURL, "ollama", receiptscanner.DefaultOllamaURL, "Local Ollama server URL (used in full mode)")
 	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name (used in full mode)")
+	fs.StringVar(&cfg.embedModel, "embed-model", "", "Optional local Ollama embedding model (e.g. bge-m3, qwen3-embedding:0.6b; empty or 'none' = fuzzy-only)")
+	fs.StringVar(&cfg.embedCachePath, "embed-cache", "", "Optional catalog embedding cache JSON path")
 	fs.StringVar(&cfg.memoryMode, "memory-mode", receiptscanner.EvalMemoryCold, "Memory mode: cold (no leakage), online (chronological replay), or file")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Path to memory.json when -memory-mode=file")
 	fs.StringVar(&cfg.synonymsPath, "synonyms", "", "Optional path to custom editable synonyms.json")
@@ -103,11 +107,27 @@ func runEval(ctx context.Context, cfg evalCLIOptions, extractor receiptscanner.E
 		extractor = receiptscanner.NewOllamaExtractor(cfg.ollamaURL, cfg.model, nil, zap.NewNop())
 	}
 
+	var embedder receiptscanner.Embedder
+	var embedCache *receiptscanner.EmbeddingCache
+	em := strings.TrimSpace(cfg.embedModel)
+	if em != "" && !strings.EqualFold(em, "none") {
+		embedder = receiptscanner.NewOllamaEmbedder(cfg.ollamaURL, em, nil, zap.NewNop())
+		if cfg.embedCachePath != "" {
+			if c, cErr := receiptscanner.NewEmbeddingCache(cfg.embedCachePath); cErr == nil {
+				embedCache = c
+			}
+		} else if c, cErr := receiptscanner.NewEmbeddingCache(""); cErr == nil {
+			embedCache = c
+		}
+	}
+
 	report := receiptscanner.EvaluateDataset(ctx, samples, catalog, extractor, receiptscanner.EvalConfig{
 		SkipExtract: cfg.skipExtract,
 		MemoryMode:  cfg.memoryMode,
 		InitialMem:  initialMem,
 		ModelName:   cfg.model,
+		Embedder:    embedder,
+		EmbedCache:  embedCache,
 	})
 
 	if cfg.jsonOut == "-" {

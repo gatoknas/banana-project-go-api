@@ -88,8 +88,14 @@ var unitSynonymToAbbrev = map[string]string{
 	"lt": "lt", "l": "lt", "litro": "lt", "litros": "lt",
 }
 
-// MatchReceipt matches a normalized receipt against the live catalog snapshot and local memory.
+// MatchReceipt matches a normalized receipt against the live catalog snapshot and local memory (fuzzy-only).
 func MatchReceipt(norm NormalizedReceipt, catalog CatalogSnapshot, mem MemoryData) MatchResult {
+	return MatchReceiptWithContext(norm, catalog, mem, nil)
+}
+
+// MatchReceiptWithContext matches a normalized receipt using hybrid weighted scoring combining
+// learned aliases, fuzzy similarity, optional semantic embeddings, supplier history, and unit compatibility.
+func MatchReceiptWithContext(norm NormalizedReceipt, catalog CatalogSnapshot, mem MemoryData, sem *SemanticContext) MatchResult {
 	// Build combined item text hint to help disambiguate suppliers sharing a NIT (e.g. ARARY SAS).
 	itemHintParts := make([]string, 0, len(norm.Items))
 	for _, it := range norm.Items {
@@ -102,8 +108,12 @@ func MatchReceipt(norm NormalizedReceipt, catalog CatalogSnapshot, mem MemoryDat
 	supMatch := matchSupplier(norm, itemHint, catalog.Suppliers, mem)
 	now := time.Now().UTC()
 	matchedItems := make([]MatchedItem, 0, len(norm.Items))
-	for _, it := range norm.Items {
-		mi := matchItem(it, supMatch.MatchedID, catalog.Products, catalog.UnitsOfMeasure, mem, now)
+	for i, it := range norm.Items {
+		var itemVec []float32
+		if sem != nil && i < len(sem.ItemVectors) {
+			itemVec = sem.ItemVectors[i]
+		}
+		mi := matchItem(it, supMatch.MatchedID, catalog.Products, catalog.UnitsOfMeasure, mem, sem, itemVec, now)
 		matchedItems = append(matchedItems, mi)
 	}
 
@@ -237,7 +247,7 @@ func matchSupplier(norm NormalizedReceipt, itemHint string, suppliers []models.S
 	return res
 }
 
-func matchItem(it NormalizedItem, supplierID int64, products []models.Product, units []models.UnitOfMeasure, mem MemoryData, now time.Time) MatchedItem {
+func matchItem(it NormalizedItem, supplierID int64, products []models.Product, units []models.UnitOfMeasure, mem MemoryData, sem *SemanticContext, itemVec []float32, now time.Time) MatchedItem {
 	out := MatchedItem{
 		NormalizedItem:   it,
 		ProductStatus:    MatchStatusCandidate,
@@ -321,12 +331,14 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 		}
 	}
 
-	// 4. Synonym-expanded + token-prefix fuzzy catalog match with supplier history prior boost.
+	// 4. Hybrid weighted scoring: fuzzy + calibrated semantic + supplier history + unit compatibility.
 	if out.MatchedProductID == 0 && normDesc != "" {
 		var supHist map[string]SupplierProductStat
 		if supKey != "" && mem.SupplierHistory != nil {
 			supHist = mem.SupplierHistory[supKey]
 		}
+		extractedUnitID := resolveExplicitUnitID(it.RawUnit, it.CleanDescription, units)
+		hasSemantic := sem != nil && len(itemVec) > 0 && len(sem.ProductVectors) > 0
 
 		scored := make([]ProductMatch, 0, len(products))
 		for _, p := range products {
@@ -341,20 +353,59 @@ func matchItem(it NormalizedItem, supplierID int64, products []models.Product, u
 				descSim = math.Max(fuzzyScore(normDesc, normProdDesc), fuzzyScore(expandedDesc, expProdDesc)) * 0.92
 			}
 
-			best := math.Max(nameSim, descSim)
+			fuzzySim := math.Max(nameSim, descSim)
+			numCompat := numericTokensCompatible(normDesc, normProdName)
+			if !numCompat {
+				// Prevent SKU size collisions (e.g. "Vaso 5 blanco" vs "Vaso 7 blanco") from false-matching.
+				fuzzySim *= 0.65
+			}
 			reason := "Product name similarity"
 			if descSim > nameSim {
 				reason = "Product description similarity"
 			}
 
-			if supHist != nil && best >= 0.28 {
+			base := fuzzySim
+			if hasSemantic {
+				if pVec, ok := sem.ProductVectors[p.ID]; ok && len(pVec) > 0 {
+					rawCos := CosineSimilarity(itemVec, pVec)
+					calSem := calibrateSemanticScore(rawCos, sem.Model)
+					if !numCompat {
+						calSem *= 0.25
+					}
+					if calSem > 0 {
+						weighted := 0.52*fuzzySim + 0.48*calSem
+						switch {
+						case fuzzySim >= 0.78:
+							// Preserve strong exact/synonym lexical matches while letting semantic reinforce them.
+							base = math.Max(weighted, fuzzySim)
+						case calSem >= 0.42 && numCompat:
+							// Allow true semantic synonyms with low character overlap (e.g. "palta" <-> "aguacate") to surface.
+							base = math.Max(weighted, 0.85*calSem)
+						default:
+							base = math.Max(weighted, fuzzySim)
+						}
+						if calSem >= 0.42 && calSem > fuzzySim {
+							if fuzzySim >= 0.35 {
+								reason = "Hybrid semantic + fuzzy match"
+							} else {
+								reason = "Semantic similarity match"
+							}
+						}
+					}
+				}
+			}
+
+			best := base
+			if supHist != nil && base >= 0.28 {
 				if stat, ok := supHist[strconv.FormatInt(p.ID, 10)]; ok && stat.Count > 0 {
-					boost := supplierHistoryBoost(stat, now)
-					if boost > 0 {
+					if boost := supplierHistoryBoost(stat, now); boost > 0 {
 						best = math.Min(0.97, best+boost)
 						reason = "Product similarity + supplier history"
 					}
 				}
+			}
+			if extractedUnitID > 0 && p.UnitOfMeasureID == extractedUnitID && base >= 0.30 {
+				best = math.Min(0.97, best+0.05)
 			}
 
 			if best >= 0.35 {
@@ -567,13 +618,13 @@ func tokenOverlap(a, b string) float64 {
 	}
 	setA := make(map[string]struct{}, len(ta))
 	for _, t := range ta {
-		if len(t) >= 2 {
+		if len(t) >= 2 || isAllDigits(t) {
 			setA[t] = struct{}{}
 		}
 	}
 	setB := make(map[string]struct{}, len(tb))
 	for _, t := range tb {
-		if len(t) >= 2 {
+		if len(t) >= 2 || isAllDigits(t) {
 			setB[t] = struct{}{}
 		}
 	}
@@ -775,18 +826,23 @@ func numericTokensCompatible(a, b string) bool {
 func extractStandaloneNumbers(s string) map[string]struct{} {
 	out := make(map[string]struct{})
 	for _, tok := range strings.Fields(s) {
-		allDigits := true
-		for _, r := range tok {
-			if r < '0' || r > '9' {
-				allDigits = false
-				break
-			}
-		}
-		if allDigits && tok != "" {
+		if isAllDigits(tok) {
 			out[tok] = struct{}{}
 		}
 	}
 	return out
+}
+
+func isAllDigits(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	for _, r := range tok {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func supplierHistoryBoost(stat SupplierProductStat, now time.Time) float64 {
@@ -800,4 +856,55 @@ func supplierHistoryBoost(stat SupplierProductStat, now time.Time) float64 {
 		recency = 0.5 + 0.5*math.Exp(-days/90.0)
 	}
 	return 0.14 * freq * recency
+}
+
+// calibrateSemanticScore rescales raw embedding cosine similarity into [0, 1] using
+// empirically measured per-model noise floors so unrelated products score 0.0.
+func calibrateSemanticScore(rawCos float64, model string) float64 {
+	floor, ceil := 0.45, 0.85
+	m := strings.ToLower(strings.TrimSpace(model))
+	switch {
+	case strings.Contains(m, "qwen3-embedding"):
+		// Measured on RTX 3070: unrelated Spanish products ~0.57-0.64, true synonyms ~0.68-0.84.
+		floor, ceil = 0.65, 0.86
+	case strings.Contains(m, "bge-m3"):
+		// Measured on RTX 3070: unrelated Spanish products ~0.37-0.44, true synonyms ~0.51-0.74.
+		floor, ceil = 0.44, 0.72
+	}
+	if rawCos <= floor {
+		return 0
+	}
+	if rawCos >= ceil {
+		return 1.0
+	}
+	return (rawCos - floor) / (ceil - floor)
+}
+
+func resolveExplicitUnitID(rawUnit, cleanDesc string, units []models.UnitOfMeasure) int64 {
+	if len(units) == 0 {
+		return 0
+	}
+	targetAbbrev := ""
+	if normU := NormalizeText(rawUnit); normU != "" {
+		if mapped, ok := unitSynonymToAbbrev[normU]; ok {
+			targetAbbrev = mapped
+		}
+	}
+	if targetAbbrev == "" && cleanDesc != "" {
+		for _, tok := range strings.Fields(NormalizeText(cleanDesc)) {
+			if mapped, ok := unitSynonymToAbbrev[tok]; ok && mapped != "und" {
+				targetAbbrev = mapped
+				break
+			}
+		}
+	}
+	if targetAbbrev == "" {
+		return 0
+	}
+	for _, u := range units {
+		if strings.EqualFold(u.Abbreviation, targetAbbrev) || strings.EqualFold(NormalizeText(u.Name), targetAbbrev) {
+			return u.ID
+		}
+	}
+	return 0
 }

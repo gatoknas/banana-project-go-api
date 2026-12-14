@@ -34,6 +34,8 @@ type cachedScan struct {
 // Server serves the local receipt-scanner companion UI and JSON API.
 type Server struct {
 	extractor  Extractor
+	embedder   Embedder
+	embedCache *EmbeddingCache
 	apiClient  AyuramiClient
 	memory     *MemoryStore
 	synonyms   *SynonymStore
@@ -81,6 +83,12 @@ func (s *Server) SetDataset(ds *DatasetStore) {
 // SetSynonyms attaches a local editable SynonymStore used during product matching.
 func (s *Server) SetSynonyms(ss *SynonymStore) {
 	s.synonyms = ss
+}
+
+// SetEmbedder attaches a local semantic Embedder and catalog EmbeddingCache for hybrid scoring.
+func (s *Server) SetEmbedder(embedder Embedder, cache *EmbeddingCache) {
+	s.embedder = embedder
+	s.embedCache = cache
 }
 
 // Handler returns the configured http.Handler for the companion app.
@@ -140,12 +148,18 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		model = oe.Model()
 	}
 
+	embedModel := ""
+	if s.embedder != nil {
+		embedModel = s.embedder.Model()
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":        "ok",
 		"ollamaOk":      ollamaOK,
 		"ollamaVersion": ollamaVersion,
 		"ollamaError":   ollamaErr,
 		"model":         model,
+		"embedModel":    embedModel,
 		"auth":          s.apiClient.Status(),
 	})
 }
@@ -263,7 +277,19 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		mem.Synonyms = s.synonyms.Snapshot()
 	}
 
-	matched := MatchReceipt(norm, catalog, mem)
+	var semCtx *SemanticContext
+	if s.embedder != nil && len(catalog.Products) > 0 && len(norm.Items) > 0 {
+		embedCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		built, embErr := BuildSemanticContext(embedCtx, s.embedder, s.embedCache, norm, catalog.Products, mem.Synonyms)
+		cancel()
+		if embErr != nil {
+			s.logger.Warn("semantic embeddings unavailable; falling back to fuzzy-only matching", zap.Error(embErr))
+		} else {
+			semCtx = built
+		}
+	}
+
+	matched := MatchReceiptWithContext(norm, catalog, mem, semCtx)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"scanId":         scanID,
 		"meta":           meta,
