@@ -54,9 +54,9 @@ type ExtractedReceipt struct {
 
 // ExtractOptions controls image preprocessing and model inference.
 type ExtractOptions struct {
-	RotateDeg    int
-	MaxEdgePx    int
-	HighContrast bool
+	RotateDeg    int  `json:"rotateDeg"`
+	MaxEdgePx    int  `json:"maxEdgePx"`
+	HighContrast bool `json:"highContrast"`
 }
 
 // ExtractMeta carries performance telemetry for an extraction run.
@@ -117,6 +117,7 @@ type PurchaseSubmissionItem struct {
 
 // PurchaseSubmission represents the final user-confirmed purchase payload.
 type PurchaseSubmission struct {
+	ScanID                  string                   `json:"scanId,omitempty"`
 	SupplierID              int64                    `json:"supplierId"`
 	PurchaseDate            string                   `json:"purchaseDate"`
 	InvoiceNumber           string                   `json:"invoiceNumber"`

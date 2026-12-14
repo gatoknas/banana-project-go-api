@@ -3,6 +3,7 @@ package receiptscanner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"mime/multipart"
 	"net/http"
@@ -365,6 +366,148 @@ func TestServerScanEndpoint(t *testing.T) {
 			}
 			if tt.wantSubstr != "" && !strings.Contains(rr.Body.String(), tt.wantSubstr) {
 				t.Errorf("body = %q, want substring %q", rr.Body.String(), tt.wantSubstr)
+			}
+		})
+	}
+}
+
+func TestServerGoldenDatasetCapture(t *testing.T) {
+	tests := []struct {
+		name           string
+		attachDataset  bool
+		sendScanID     bool
+		unknownScanID  bool
+		wantSampleCnt  int
+		wantCatalogCnt int
+	}{
+		{
+			name:           "Captures image, raw extraction, confirmed submission and catalog on submit",
+			attachDataset:  true,
+			sendScanID:     true,
+			wantSampleCnt:  1,
+			wantCatalogCnt: len(testCatalog().Products),
+		},
+		{
+			name:           "Skips sample capture cleanly when scanId is unknown",
+			attachDataset:  true,
+			unknownScanID:  true,
+			wantSampleCnt:  0,
+			wantCatalogCnt: len(testCatalog().Products),
+		},
+		{
+			name:          "Skips capture cleanly when no DatasetStore is attached",
+			attachDataset: false,
+			sendScanID:    true,
+			wantSampleCnt: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ext := &mockExtractor{
+				version: "0.40.22",
+				extractRes: ExtractedReceipt{
+					SupplierName:  "VERGREEN S.A.S.",
+					SupplierTaxID: "901246091-5",
+					PurchaseDate:  "2026-12-13",
+					InvoiceNumber: "0809",
+					DeclaredTotal: 14000,
+					Items:         []ExtractedItem{{RawDescription: "Bananas", Quantity: 4, RawUnit: "kg", UnitCost: 3500, LineTotal: 14000}},
+				},
+			}
+			api := &mockAyuramiClient{
+				status:      AuthStatus{Authenticated: true, BaseURL: "https://api.ayurami.com", Username: "admin"},
+				catalog:     testCatalog(),
+				createPurID: 99,
+			}
+			srv := newTestServer(t, ext, api)
+
+			var ds *DatasetStore
+			if tt.attachDataset {
+				var err error
+				ds, err = NewDatasetStore(t.TempDir())
+				if err != nil {
+					t.Fatalf("NewDatasetStore() error = %v", err)
+				}
+				srv.SetDataset(ds)
+			}
+
+			// Step 1: Scan receipt to populate scanCache and receive scanId.
+			var scanBody bytes.Buffer
+			mw := multipart.NewWriter(&scanBody)
+			_ = mw.WriteField("rotate", "270")
+			fw, _ := mw.CreateFormFile("image", "receipt.png")
+			_, _ = fw.Write(makeTestPNG(t, 16, 16))
+			_ = mw.Close()
+
+			scanReq := httptest.NewRequest(http.MethodPost, "/api/scan", &scanBody)
+			scanReq.Header.Set("Content-Type", mw.FormDataContentType())
+			scanRR := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(scanRR, scanReq)
+			if scanRR.Code != http.StatusOK {
+				t.Fatalf("scan status = %d, want 200 (body=%s)", scanRR.Code, scanRR.Body.String())
+			}
+
+			var scanResp struct {
+				ScanID string `json:"scanId"`
+			}
+			if err := json.Unmarshal(scanRR.Body.Bytes(), &scanResp); err != nil {
+				t.Fatalf("unmarshal scan response: %v", err)
+			}
+			if scanResp.ScanID == "" {
+				t.Fatalf("expected non-empty scanId in scan response")
+			}
+
+			// Step 2: Submit confirmed purchase.
+			subScanID := ""
+			if tt.sendScanID {
+				subScanID = scanResp.ScanID
+			} else if tt.unknownScanID {
+				subScanID = "non-existent-scan-id"
+			}
+			subPayload := PurchaseSubmission{
+				ScanID:        subScanID,
+				SupplierID:    8,
+				PurchaseDate:  "2026-12-13",
+				InvoiceNumber: "0809",
+				DeclaredTotal: 14000,
+				Items: []PurchaseSubmissionItem{
+					{RawDescription: "Bananas", ProductID: 15, QuantityPurchased: 4, UnitCost: 3500, ConversionFactor: 1},
+				},
+			}
+			subBytes, _ := json.Marshal(subPayload)
+			subReq := httptest.NewRequest(http.MethodPost, "/api/purchases", bytes.NewReader(subBytes))
+			subReq.Header.Set("Content-Type", "application/json")
+			subRR := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(subRR, subReq)
+			if subRR.Code != http.StatusCreated {
+				t.Fatalf("purchase status = %d, want 201 (body=%s)", subRR.Code, subRR.Body.String())
+			}
+
+			if ds == nil {
+				return
+			}
+			samples, err := ds.LoadSamples()
+			if err != nil {
+				t.Fatalf("LoadSamples() error = %v", err)
+			}
+			if len(samples) != tt.wantSampleCnt {
+				t.Fatalf("len(samples) = %d, want %d", len(samples), tt.wantSampleCnt)
+			}
+			if tt.wantSampleCnt == 1 {
+				got := samples[0].Sample
+				if got.PurchaseID != 99 || got.ExtractOpts.RotateDeg != 270 || got.Confirmed.SupplierID != 8 {
+					t.Errorf("unexpected captured sample: %+v", got)
+				}
+			}
+			if tt.wantCatalogCnt > 0 {
+				cat, err := ds.LoadCatalog("")
+				if err != nil {
+					t.Fatalf("LoadCatalog() error = %v", err)
+				}
+				if len(cat.Products) != tt.wantCatalogCnt {
+					t.Errorf("catalog products = %d, want %d", len(cat.Products), tt.wantCatalogCnt)
+				}
 			}
 		})
 	}

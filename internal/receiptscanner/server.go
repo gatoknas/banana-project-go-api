@@ -2,6 +2,8 @@ package receiptscanner
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,21 +11,35 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
 	"org.banana.project/api/internal/service"
 )
 
+const maxCachedScans = 64
+
+type cachedScan struct {
+	imgBytes []byte
+	opts     ExtractOptions
+	meta     ExtractMeta
+	raw      ExtractedReceipt
+}
+
 // Server serves the local receipt-scanner companion UI and JSON API.
 type Server struct {
 	extractor  Extractor
 	apiClient  AyuramiClient
 	memory     *MemoryStore
+	dataset    *DatasetStore
 	uiHTML     []byte
 	faviconPNG []byte
 	logger     *zap.Logger
 	nowFunc    func() time.Time
+	scanMu     sync.Mutex
+	scanCache  map[string]cachedScan
+	scanOrder  []string
 }
 
 // NewServer constructs a receiptscanner HTTP Server with injected dependencies.
@@ -41,12 +57,19 @@ func NewServer(extractor Extractor, apiClient AyuramiClient, memory *MemoryStore
 		uiHTML:    uiHTML,
 		logger:    logger,
 		nowFunc:   time.Now,
+		scanCache: make(map[string]cachedScan, 16),
+		scanOrder: make([]string, 0, 16),
 	}
 }
 
 // SetFavicon configures the PNG bytes served at GET /favicon.png.
 func (s *Server) SetFavicon(pngBytes []byte) {
 	s.faviconPNG = pngBytes
+}
+
+// SetDataset attaches a local DatasetStore to auto-capture confirmed purchases as golden samples.
+func (s *Server) SetDataset(ds *DatasetStore) {
+	s.dataset = ds
 }
 
 // Handler returns the configured http.Handler for the companion app.
@@ -152,6 +175,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
+	s.persistDatasetCatalog(snap)
 	writeJSON(w, http.StatusOK, snap)
 }
 
@@ -176,16 +200,24 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	rotateDeg, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("rotate")))
 	highContrast := strings.EqualFold(strings.TrimSpace(r.FormValue("highContrast")), "true") || r.FormValue("highContrast") == "1"
 
-	raw, meta, err := s.extractor.Extract(r.Context(), imgBytes, ExtractOptions{
+	extractOpts := ExtractOptions{
 		RotateDeg:    rotateDeg,
 		MaxEdgePx:    DefaultMaxEdgePx,
 		HighContrast: highContrast,
-	})
+	}
+	raw, meta, err := s.extractor.Extract(r.Context(), imgBytes, extractOpts)
 	if err != nil {
 		s.logger.Error("receipt extraction failed", zap.Error(err))
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+
+	scanID := s.cacheScan(cachedScan{
+		imgBytes: imgBytes,
+		opts:     extractOpts,
+		meta:     meta,
+		raw:      raw,
+	})
 
 	norm := NormalizeAndValidate(raw, s.nowFunc())
 
@@ -198,6 +230,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			catalogWarning = "Catalog unavailable: " + catErr.Error()
 		} else {
 			catalog = fetched
+			s.persistDatasetCatalog(catalog)
 		}
 	} else {
 		catalogWarning = "Not logged into Ayurami API — sign in to match suppliers and products."
@@ -210,6 +243,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 
 	matched := MatchReceipt(norm, catalog, mem)
 	writeJSON(w, http.StatusOK, map[string]any{
+		"scanId":         scanID,
 		"meta":           meta,
 		"match":          matched,
 		"catalogWarning": catalogWarning,
@@ -352,6 +386,8 @@ func (s *Server) handleCreatePurchase(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.captureDatasetSample(id, sub)
+
 	s.logger.Info("purchase registered via receipt scanner",
 		zap.Int64("id", id),
 		zap.Int64("supplierId", sub.SupplierID),
@@ -362,6 +398,79 @@ func (s *Server) handleCreatePurchase(w http.ResponseWriter, r *http.Request) {
 		"id":      id,
 		"message": "Purchase registered successfully",
 	})
+}
+
+func (s *Server) persistDatasetCatalog(snap CatalogSnapshot) {
+	if s.dataset == nil || (len(snap.Products) == 0 && len(snap.Suppliers) == 0) {
+		return
+	}
+	if err := s.dataset.SaveCatalog(snap); err != nil {
+		s.logger.Warn("failed to update local golden dataset catalog", zap.Error(err))
+	}
+}
+
+func (s *Server) cacheScan(entry cachedScan) string {
+	var rawID [8]byte
+	if _, err := rand.Read(rawID[:]); err != nil {
+		return fmt.Sprintf("scan-%d", s.nowFunc().UnixNano())
+	}
+	id := hex.EncodeToString(rawID[:])
+
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	if s.scanCache == nil {
+		s.scanCache = make(map[string]cachedScan, 16)
+	}
+	s.scanCache[id] = entry
+	s.scanOrder = append(s.scanOrder, id)
+	for len(s.scanOrder) > maxCachedScans {
+		evict := s.scanOrder[0]
+		s.scanOrder = s.scanOrder[1:]
+		delete(s.scanCache, evict)
+	}
+	return id
+}
+
+func (s *Server) popCachedScan(id string) (cachedScan, bool) {
+	if id == "" {
+		return cachedScan{}, false
+	}
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	entry, ok := s.scanCache[id]
+	if ok {
+		delete(s.scanCache, id)
+	}
+	return entry, ok
+}
+
+func (s *Server) captureDatasetSample(purchaseID int64, sub PurchaseSubmission) {
+	if s.dataset == nil {
+		return
+	}
+	scanID := strings.TrimSpace(sub.ScanID)
+	if scanID == "" {
+		return
+	}
+	cached, ok := s.popCachedScan(scanID)
+	if !ok {
+		s.logger.Debug("skipping golden dataset capture: scanId not in active cache", zap.String("scanId", scanID))
+		return
+	}
+	sample := DatasetSample{
+		SavedAt:       s.nowFunc().UTC(),
+		PurchaseID:    purchaseID,
+		ExtractOpts:   cached.opts,
+		ExtractMeta:   cached.meta,
+		RawExtraction: cached.raw,
+		Confirmed:     sub,
+	}
+	sampleDir, err := s.dataset.SaveSample(sample, cached.imgBytes)
+	if err != nil {
+		s.logger.Warn("purchase registered, but failed to save golden dataset sample", zap.Error(err), zap.Int64("purchaseId", purchaseID))
+		return
+	}
+	s.logger.Info("golden dataset sample captured", zap.Int64("purchaseId", purchaseID), zap.String("sampleDir", sampleDir))
 }
 
 func parseSubmissionDate(raw string, now time.Time) (time.Time, error) {

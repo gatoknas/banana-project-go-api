@@ -36,6 +36,7 @@ type config struct {
 	model      string
 	targetAPI  string
 	memoryPath string
+	datasetDir string
 	openApp    bool
 }
 
@@ -47,6 +48,7 @@ func parseConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.model, "model", receiptscanner.DefaultModelName, "Local Ollama vision model name")
 	fs.StringVar(&cfg.targetAPI, "target", "https://api.ayurami.com", "Default target Ayurami API base URL")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Optional custom path for local alias/conversion memory JSON")
+	fs.StringVar(&cfg.datasetDir, "dataset", "", "Optional custom directory for local golden dataset capture")
 	fs.BoolVar(&cfg.openApp, "open", false, "Open the companion UI in your default browser on startup")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
@@ -71,10 +73,16 @@ func main() {
 		logger.Fatal("failed to initialize local scanner memory", zap.Error(err))
 	}
 
+	datasetStore, err := receiptscanner.NewDatasetStore(cfg.datasetDir)
+	if err != nil {
+		logger.Fatal("failed to initialize local golden dataset store", zap.Error(err))
+	}
+
 	extractor := receiptscanner.NewOllamaExtractor(cfg.ollamaURL, cfg.model, nil, logger)
 	apiClient := receiptscanner.NewHTTPAyuramiClient(cfg.targetAPI, nil, logger)
 	srv := receiptscanner.NewServer(extractor, apiClient, memStore, embeddedUIHTML, logger)
 	srv.SetFavicon(embeddedFaviconPNG)
+	srv.SetDataset(datasetStore)
 
 	httpServer := &http.Server{
 		Addr:              cfg.addr,
@@ -89,6 +97,7 @@ func main() {
 		zap.String("model", cfg.model),
 		zap.String("default_target_api", cfg.targetAPI),
 		zap.String("memory_file", memStore.Path()),
+		zap.String("dataset_dir", datasetStore.Dir()),
 	)
 	fmt.Printf("\n  Ayurami Local AI Receipt Scanner -> %s\n\n", url)
 
