@@ -191,3 +191,73 @@ func TestHTTPAyuramiClientErrorPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchPurchase(t *testing.T) {
+	tests := []struct {
+		name       string
+		authed     bool
+		purchaseID int64
+		status     int
+		body       string
+		wantErr    bool
+		wantItems  int
+	}{
+		{
+			name:       "Fetches purchase with details successfully",
+			authed:     true,
+			purchaseID: 42,
+			status:     http.StatusOK,
+			body:       `{"id":42,"supplierId":8,"details":[{"id":1,"productId":15,"quantityPurchased":4,"unitCost":3500}]}`,
+			wantItems:  1,
+		},
+		{
+			name:       "Non-positive purchase ID returns error",
+			authed:     true,
+			purchaseID: 0,
+			wantErr:    true,
+		},
+		{
+			name:       "Unauthenticated returns ErrNotAuthenticated",
+			authed:     false,
+			purchaseID: 42,
+			wantErr:    true,
+		},
+		{
+			name:       "HTTP 404 returns error",
+			authed:     true,
+			purchaseID: 99,
+			status:     http.StatusNotFound,
+			body:       `not found`,
+			wantErr:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/login" {
+					_ = json.NewEncoder(w).Encode(map[string]string{"token": "jwt-ok"})
+					return
+				}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+
+			c := NewHTTPAyuramiClient(srv.URL, srv.Client(), nil)
+			if tt.authed {
+				if _, err := c.Login(context.Background(), srv.URL, "admin", "pw"); err != nil {
+					t.Fatalf("Login() error = %v", err)
+				}
+			}
+
+			got, err := c.FetchPurchase(context.Background(), tt.purchaseID)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("FetchPurchase() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && len(got.Details) != tt.wantItems {
+				t.Errorf("len(Details) = %d, want %d", len(got.Details), tt.wantItems)
+			}
+		})
+	}
+}

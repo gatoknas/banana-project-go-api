@@ -15,10 +15,14 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/service"
 )
 
-const maxCachedScans = 64
+const (
+	maxCachedScans       = 64
+	maxBackfillPurchases = 200
+)
 
 type cachedScan struct {
 	imgBytes []byte
@@ -32,6 +36,7 @@ type Server struct {
 	extractor  Extractor
 	apiClient  AyuramiClient
 	memory     *MemoryStore
+	synonyms   *SynonymStore
 	dataset    *DatasetStore
 	uiHTML     []byte
 	faviconPNG []byte
@@ -40,6 +45,7 @@ type Server struct {
 	scanMu     sync.Mutex
 	scanCache  map[string]cachedScan
 	scanOrder  []string
+	backfillMu sync.Mutex
 }
 
 // NewServer constructs a receiptscanner HTTP Server with injected dependencies.
@@ -70,6 +76,11 @@ func (s *Server) SetFavicon(pngBytes []byte) {
 // SetDataset attaches a local DatasetStore to auto-capture confirmed purchases as golden samples.
 func (s *Server) SetDataset(ds *DatasetStore) {
 	s.dataset = ds
+}
+
+// SetSynonyms attaches a local editable SynonymStore used during product matching.
+func (s *Server) SetSynonyms(ss *SynonymStore) {
+	s.synonyms = ss
 }
 
 // Handler returns the configured http.Handler for the companion app.
@@ -176,6 +187,14 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.persistDatasetCatalog(snap)
+	if s.memory != nil && s.memory.NeedsHistoryBackfill() && len(snap.Purchases) > 0 {
+		purchasesCopy := append([]models.Purchase(nil), snap.Purchases...)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			s.BackfillHistory(ctx, purchasesCopy)
+		}()
+	}
 	writeJSON(w, http.StatusOK, snap)
 }
 
@@ -239,6 +258,9 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	var mem MemoryData
 	if s.memory != nil {
 		mem = s.memory.Snapshot()
+	}
+	if s.synonyms != nil {
+		mem.Synonyms = s.synonyms.Snapshot()
 	}
 
 	matched := MatchReceipt(norm, catalog, mem)
@@ -380,13 +402,34 @@ func (s *Server) handleCreatePurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cached, hasCached := s.popCachedScan(strings.TrimSpace(sub.ScanID))
+	rawSupName := strings.TrimSpace(sub.RawSupplierName)
+	rawSupNIT := strings.TrimSpace(sub.RawSupplierTaxID)
+	if hasCached {
+		if rawSupName == "" {
+			rawSupName = cached.raw.SupplierName
+		}
+		if rawSupNIT == "" {
+			rawSupNIT = cached.raw.SupplierTaxID
+		}
+	}
+
 	if s.memory != nil {
-		if memErr := s.memory.RecordSubmission(sub.Items); memErr != nil {
+		memIn := PurchaseMemoryInput{
+			SupplierID:      sub.SupplierID,
+			RawSupplierName: rawSupName,
+			RawSupplierNIT:  rawSupNIT,
+			PurchaseDate:    purchaseDate,
+			Items:           sub.Items,
+		}
+		if memErr := s.memory.RecordPurchaseSubmission(memIn); memErr != nil {
 			s.logger.Warn("purchase registered, but failed to persist local scanner memory", zap.Error(memErr))
 		}
 	}
 
-	s.captureDatasetSample(id, sub)
+	if hasCached {
+		s.captureDatasetSample(id, sub, cached)
+	}
 
 	s.logger.Info("purchase registered via receipt scanner",
 		zap.Int64("id", id),
@@ -398,6 +441,54 @@ func (s *Server) handleCreatePurchase(w http.ResponseWriter, r *http.Request) {
 		"id":      id,
 		"message": "Purchase registered successfully",
 	})
+}
+
+// BackfillHistory fetches line-item details for up to maxBackfillPurchases historical purchases
+// via GET /api/v1/purchases/{id} and populates MemoryStore.SupplierHistory once.
+func (s *Server) BackfillHistory(ctx context.Context, purchases []models.Purchase) int {
+	if s.memory == nil || !s.memory.NeedsHistoryBackfill() || len(purchases) == 0 {
+		return 0
+	}
+	if !s.backfillMu.TryLock() {
+		return 0
+	}
+	defer s.backfillMu.Unlock()
+
+	if !s.memory.NeedsHistoryBackfill() {
+		return 0
+	}
+	limit := len(purchases)
+	if limit > maxBackfillPurchases {
+		limit = maxBackfillPurchases
+	}
+	detailed := make([]models.Purchase, 0, limit)
+	for i := 0; i < limit; i++ {
+		p := purchases[i]
+		if len(p.Details) > 0 {
+			detailed = append(detailed, p)
+			continue
+		}
+		if p.ID <= 0 {
+			continue
+		}
+		full, err := s.apiClient.FetchPurchase(ctx, p.ID)
+		if err != nil {
+			s.logger.Debug("skipping purchase during history backfill", zap.Int64("purchaseId", p.ID), zap.Error(err))
+			continue
+		}
+		detailed = append(detailed, full)
+	}
+
+	recorded, err := s.memory.RecordBackfillPurchases(detailed)
+	if err != nil {
+		s.logger.Warn("failed to persist backfilled supplier purchase history", zap.Error(err))
+		return 0
+	}
+	s.logger.Info("backfilled supplier purchase history",
+		zap.Int("purchasesFetched", len(detailed)),
+		zap.Int("itemsRecorded", recorded),
+	)
+	return recorded
 }
 
 func (s *Server) persistDatasetCatalog(snap CatalogSnapshot) {
@@ -444,17 +535,8 @@ func (s *Server) popCachedScan(id string) (cachedScan, bool) {
 	return entry, ok
 }
 
-func (s *Server) captureDatasetSample(purchaseID int64, sub PurchaseSubmission) {
+func (s *Server) captureDatasetSample(purchaseID int64, sub PurchaseSubmission, cached cachedScan) {
 	if s.dataset == nil {
-		return
-	}
-	scanID := strings.TrimSpace(sub.ScanID)
-	if scanID == "" {
-		return
-	}
-	cached, ok := s.popCachedScan(scanID)
-	if !ok {
-		s.logger.Debug("skipping golden dataset capture: scanId not in active cache", zap.String("scanId", scanID))
 		return
 	}
 	sample := DatasetSample{

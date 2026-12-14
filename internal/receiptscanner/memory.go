@@ -6,14 +6,44 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"time"
+
+	"org.banana.project/api/internal/models"
 )
 
-// MemoryData holds locally learned receipt-to-product aliases and last-used conversion factors.
+// MemorySchemaVersion identifies the current on-disk memory.json schema (v2).
+const MemorySchemaVersion = 2
+
+// SupplierProductStat tracks purchase frequency and recency for a (supplier, product) pair.
+type SupplierProductStat struct {
+	Count    int       `json:"count"`
+	LastSeen time.Time `json:"lastSeen"`
+}
+
+// MemoryData holds locally learned supplier aliases, per-supplier and global product aliases,
+// supplier purchase history, and conversion factors.
 // Stored strictly outside the git repository in the user's local config directory.
 type MemoryData struct {
-	ProductAliases    map[string]int64   `json:"productAliases"`
-	ConversionFactors map[string]float64 `json:"conversionFactors"`
+	SchemaVersion          int                                       `json:"schemaVersion"`
+	ProductAliases         map[string]int64                          `json:"productAliases"`
+	SupplierAliases        map[string]int64                          `json:"supplierAliases"`
+	SupplierProductAliases map[string]map[string]int64               `json:"supplierProductAliases"`
+	SupplierHistory        map[string]map[string]SupplierProductStat `json:"supplierHistory"`
+	ConversionFactors      map[string]float64                        `json:"conversionFactors"`
+	HistoryBackfilled      bool                                      `json:"historyBackfilled"`
+	// Synonyms is injected from synonyms.json at match time and intentionally omitted from memory.json.
+	Synonyms map[string]string `json:"-"`
+}
+
+// PurchaseMemoryInput carries confirmed supplier and line-item context to update Memory v2.
+type PurchaseMemoryInput struct {
+	SupplierID      int64
+	RawSupplierName string
+	RawSupplierNIT  string
+	PurchaseDate    time.Time
+	Items           []PurchaseSubmissionItem
 }
 
 // MemoryStore manages thread-safe persistence of MemoryData in a local JSON file.
@@ -24,6 +54,7 @@ type MemoryStore struct {
 }
 
 // NewMemoryStore initializes a MemoryStore backed by path (if empty, resolves a default path under os.UserConfigDir).
+// Existing v1 memory.json files are automatically migrated to v2 without losing any learned aliases or conversion factors.
 func NewMemoryStore(path string) (*MemoryStore, error) {
 	if path == "" {
 		cfgDir, err := os.UserConfigDir()
@@ -35,10 +66,7 @@ func NewMemoryStore(path string) (*MemoryStore, error) {
 
 	s := &MemoryStore{
 		path: path,
-		data: MemoryData{
-			ProductAliases:    make(map[string]int64),
-			ConversionFactors: make(map[string]float64),
-		},
+		data: newEmptyMemoryData(),
 	}
 	if err := s.Load(); err != nil {
 		return nil, err
@@ -51,7 +79,7 @@ func (s *MemoryStore) Path() string {
 	return s.path
 }
 
-// Load reads persisted memory from disk if the file exists.
+// Load reads persisted memory from disk if the file exists and migrates legacy v1 files to v2.
 func (s *MemoryStore) Load() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,41 +96,77 @@ func (s *MemoryStore) Load() error {
 	if err := json.Unmarshal(raw, &loaded); err != nil {
 		return fmt.Errorf("failed to parse memory file: %w", err)
 	}
-	if loaded.ProductAliases == nil {
-		loaded.ProductAliases = make(map[string]int64)
-	}
-	if loaded.ConversionFactors == nil {
-		loaded.ConversionFactors = make(map[string]float64)
-	}
+	migrated := loaded.SchemaVersion < MemorySchemaVersion
+	ensureMemoryMaps(&loaded)
+	loaded.SchemaVersion = MemorySchemaVersion
 	s.data = loaded
+
+	if migrated {
+		return s.saveLocked()
+	}
 	return nil
 }
 
-// Snapshot returns a copy of the current in-memory maps safe for concurrent reads.
+// Snapshot returns a deep copy of the current in-memory maps safe for concurrent reads.
 func (s *MemoryStore) Snapshot() MemoryData {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	cp := MemoryData{
-		ProductAliases:    make(map[string]int64, len(s.data.ProductAliases)),
-		ConversionFactors: make(map[string]float64, len(s.data.ConversionFactors)),
-	}
-	for k, v := range s.data.ProductAliases {
-		cp.ProductAliases[k] = v
-	}
-	for k, v := range s.data.ConversionFactors {
-		cp.ConversionFactors[k] = v
-	}
-	return cp
+	return cloneMemoryData(s.data)
 }
 
-// RecordSubmission persists confirmed product aliases and conversion factors from a submitted purchase.
+// NeedsHistoryBackfill reports whether historical purchase details have not yet been backfilled into SupplierHistory.
+func (s *MemoryStore) NeedsHistoryBackfill() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !s.data.HistoryBackfilled
+}
+
+// RecordSubmission persists confirmed product aliases and conversion factors (backward-compatible wrapper).
 func (s *MemoryStore) RecordSubmission(items []PurchaseSubmissionItem) error {
+	return s.RecordPurchaseSubmission(PurchaseMemoryInput{
+		PurchaseDate: time.Now().UTC(),
+		Items:        items,
+	})
+}
+
+// RecordPurchaseSubmission persists confirmed supplier aliases, supplier-scoped and global product aliases,
+// supplier purchase history, and conversion factors.
+func (s *MemoryStore) RecordPurchaseSubmission(in PurchaseMemoryInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	ensureMemoryMaps(&s.data)
+	seenAt := in.PurchaseDate
+	if seenAt.IsZero() {
+		seenAt = time.Now().UTC()
+	}
+
 	changed := false
-	for _, it := range items {
+
+	// 1. Learn supplier aliases (OCR name and NIT).
+	if in.SupplierID > 0 {
+		if nameKey := NormalizeText(in.RawSupplierName); len(nameKey) >= 3 {
+			if prev, ok := s.data.SupplierAliases[nameKey]; !ok || prev != in.SupplierID {
+				s.data.SupplierAliases[nameKey] = in.SupplierID
+				changed = true
+			}
+		}
+		if nitDigits := NormalizeDigits(cleanTaxID(in.RawSupplierNIT)); len(nitDigits) >= 7 {
+			nitKey := SupplierNITAliasKey(nitDigits)
+			if prev, ok := s.data.SupplierAliases[nitKey]; !ok || prev != in.SupplierID {
+				s.data.SupplierAliases[nitKey] = in.SupplierID
+				changed = true
+			}
+		}
+	}
+
+	supKey := ""
+	if in.SupplierID > 0 {
+		supKey = strconv.FormatInt(in.SupplierID, 10)
+	}
+
+	// 2. Learn product aliases (supplier-scoped + global fallback), supplier history, and conversion factors.
+	for _, it := range in.Items {
 		if it.ProductID <= 0 {
 			continue
 		}
@@ -111,6 +175,28 @@ func (s *MemoryStore) RecordSubmission(items []PurchaseSubmissionItem) error {
 				s.data.ProductAliases[key] = it.ProductID
 				changed = true
 			}
+			if supKey != "" {
+				if s.data.SupplierProductAliases[supKey] == nil {
+					s.data.SupplierProductAliases[supKey] = make(map[string]int64)
+				}
+				if prev, ok := s.data.SupplierProductAliases[supKey][key]; !ok || prev != it.ProductID {
+					s.data.SupplierProductAliases[supKey][key] = it.ProductID
+					changed = true
+				}
+			}
+		}
+		if supKey != "" {
+			if s.data.SupplierHistory[supKey] == nil {
+				s.data.SupplierHistory[supKey] = make(map[string]SupplierProductStat)
+			}
+			prodKey := strconv.FormatInt(it.ProductID, 10)
+			stat := s.data.SupplierHistory[supKey][prodKey]
+			stat.Count++
+			if seenAt.After(stat.LastSeen) {
+				stat.LastSeen = seenAt.UTC()
+			}
+			s.data.SupplierHistory[supKey][prodKey] = stat
+			changed = true
 		}
 		if it.PurchaseUnitID != nil && *it.PurchaseUnitID > 0 && it.ConversionFactor > 0 {
 			convKey := ConversionKey(it.ProductID, *it.PurchaseUnitID)
@@ -127,22 +213,81 @@ func (s *MemoryStore) RecordSubmission(items []PurchaseSubmissionItem) error {
 	return s.saveLocked()
 }
 
+// RecordBackfillPurchases populates SupplierHistory from historical purchases fetched via GET /api/v1/purchases/{id}.
+// It runs once (marking HistoryBackfilled = true) and returns the number of line items recorded.
+func (s *MemoryStore) RecordBackfillPurchases(purchases []models.Purchase) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.data.HistoryBackfilled {
+		return 0, nil
+	}
+	ensureMemoryMaps(&s.data)
+
+	recorded := 0
+	for _, p := range purchases {
+		if p.SupplierID <= 0 {
+			continue
+		}
+		supKey := strconv.FormatInt(p.SupplierID, 10)
+		if s.data.SupplierHistory[supKey] == nil {
+			s.data.SupplierHistory[supKey] = make(map[string]SupplierProductStat)
+		}
+		seenAt := p.PurchaseDate.UTC()
+		for _, d := range p.Details {
+			if d.ProductID <= 0 {
+				continue
+			}
+			prodKey := strconv.FormatInt(d.ProductID, 10)
+			stat := s.data.SupplierHistory[supKey][prodKey]
+			stat.Count++
+			if seenAt.After(stat.LastSeen) {
+				stat.LastSeen = seenAt
+			}
+			s.data.SupplierHistory[supKey][prodKey] = stat
+			recorded++
+		}
+	}
+	s.data.HistoryBackfilled = true
+	if err := s.saveLocked(); err != nil {
+		return recorded, err
+	}
+	return recorded, nil
+}
+
 // ConversionKey builds the stable map key for a (productId, unitId) pair.
 func ConversionKey(productID, unitID int64) string {
 	return fmt.Sprintf("%d:%d", productID, unitID)
 }
 
+// SupplierNITAliasKey builds the stable SupplierAliases map key for a normalized NIT digit sequence.
+func SupplierNITAliasKey(nitDigits string) string {
+	return "nit:" + nitDigits
+}
+
 func (s *MemoryStore) saveLocked() error {
-	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("failed to create memory directory: %w", err)
-	}
-	encoded, err := json.MarshalIndent(s.data, "", "  ")
+	s.data.SchemaVersion = MemorySchemaVersion
+	raw, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal memory data: %w", err)
 	}
-	if err := os.WriteFile(s.path, encoded, 0644); err != nil {
-		return fmt.Errorf("failed to write memory file: %w", err)
+	return writeFileAtomic(s.path, raw)
+}
+
+func ensureMemoryMaps(m *MemoryData) {
+	if m.ProductAliases == nil {
+		m.ProductAliases = make(map[string]int64)
 	}
-	return nil
+	if m.SupplierAliases == nil {
+		m.SupplierAliases = make(map[string]int64)
+	}
+	if m.SupplierProductAliases == nil {
+		m.SupplierProductAliases = make(map[string]map[string]int64)
+	}
+	if m.SupplierHistory == nil {
+		m.SupplierHistory = make(map[string]map[string]SupplierProductStat)
+	}
+	if m.ConversionFactors == nil {
+		m.ConversionFactors = make(map[string]float64)
+	}
 }

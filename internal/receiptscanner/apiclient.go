@@ -33,6 +33,7 @@ type AyuramiClient interface {
 	Logout()
 	Status() AuthStatus
 	FetchCatalog(ctx context.Context) (CatalogSnapshot, error)
+	FetchPurchase(ctx context.Context, id int64) (models.Purchase, error)
 	CreateSupplier(ctx context.Context, req service.SupplierRequest) (int64, error)
 	CreateProduct(ctx context.Context, req service.ProductRequest) (int64, error)
 	CreatePurchase(ctx context.Context, req service.PurchaseRequest) (int64, error)
@@ -177,6 +178,18 @@ func (c *HTTPAyuramiClient) FetchCatalog(ctx context.Context) (CatalogSnapshot, 
 		snap.Purchases = make([]models.Purchase, 0)
 	}
 	return snap, nil
+}
+
+// FetchPurchase retrieves one purchase with its line-item details via GET /api/v1/purchases/{id}.
+func (c *HTTPAyuramiClient) FetchPurchase(ctx context.Context, id int64) (models.Purchase, error) {
+	if id <= 0 {
+		return models.Purchase{}, errors.New("purchase id must be positive")
+	}
+	var p models.Purchase
+	if err := c.getJSON(ctx, fmt.Sprintf("/api/v1/purchases/%d", id), &p); err != nil {
+		return models.Purchase{}, fmt.Errorf("failed to fetch purchase %d: %w", id, err)
+	}
+	return p, nil
 }
 
 // CreateSupplier creates a new confirmed supplier via POST /api/v1/suppliers.

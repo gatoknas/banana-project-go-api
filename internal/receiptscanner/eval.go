@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -132,6 +133,7 @@ func EvaluateDataset(ctx context.Context, samples []LoadedSample, catalog Catalo
 	curMem := cloneMemoryData(cfg.InitialMem)
 	if memMode == EvalMemoryCold {
 		curMem = newEmptyMemoryData()
+		curMem.Synonyms = cfg.InitialMem.Synonyms
 	}
 
 	latencies := make([]float64, 0, len(samples))
@@ -263,7 +265,13 @@ func EvaluateDataset(ctx context.Context, samples []LoadedSample, catalog Catalo
 		report.Samples = append(report.Samples, sr)
 
 		if memMode == EvalMemoryOnline {
-			applySubmissionToMemory(&curMem, s.Confirmed.Items)
+			applySubmissionToMemory(&curMem, PurchaseMemoryInput{
+				SupplierID:      s.Confirmed.SupplierID,
+				RawSupplierName: raw.SupplierName,
+				RawSupplierNIT:  raw.SupplierTaxID,
+				PurchaseDate:    refTime,
+				Items:           s.Confirmed.Items,
+			})
 		}
 	}
 
@@ -488,38 +496,95 @@ func computePercentile(values []float64, p float64) float64 {
 
 func newEmptyMemoryData() MemoryData {
 	return MemoryData{
-		ProductAliases:    make(map[string]int64),
-		ConversionFactors: make(map[string]float64),
+		SchemaVersion:          MemorySchemaVersion,
+		ProductAliases:         make(map[string]int64),
+		SupplierAliases:        make(map[string]int64),
+		SupplierProductAliases: make(map[string]map[string]int64),
+		SupplierHistory:        make(map[string]map[string]SupplierProductStat),
+		ConversionFactors:      make(map[string]float64),
 	}
 }
 
 func cloneMemoryData(src MemoryData) MemoryData {
 	cp := MemoryData{
-		ProductAliases:    make(map[string]int64, len(src.ProductAliases)),
-		ConversionFactors: make(map[string]float64, len(src.ConversionFactors)),
+		SchemaVersion:          src.SchemaVersion,
+		ProductAliases:         make(map[string]int64, len(src.ProductAliases)),
+		SupplierAliases:        make(map[string]int64, len(src.SupplierAliases)),
+		SupplierProductAliases: make(map[string]map[string]int64, len(src.SupplierProductAliases)),
+		SupplierHistory:        make(map[string]map[string]SupplierProductStat, len(src.SupplierHistory)),
+		ConversionFactors:      make(map[string]float64, len(src.ConversionFactors)),
+		HistoryBackfilled:      src.HistoryBackfilled,
 	}
 	for k, v := range src.ProductAliases {
 		cp.ProductAliases[k] = v
 	}
+	for k, v := range src.SupplierAliases {
+		cp.SupplierAliases[k] = v
+	}
+	for sup, aliases := range src.SupplierProductAliases {
+		inner := make(map[string]int64, len(aliases))
+		for k, v := range aliases {
+			inner[k] = v
+		}
+		cp.SupplierProductAliases[sup] = inner
+	}
+	for sup, hist := range src.SupplierHistory {
+		inner := make(map[string]SupplierProductStat, len(hist))
+		for k, v := range hist {
+			inner[k] = v
+		}
+		cp.SupplierHistory[sup] = inner
+	}
 	for k, v := range src.ConversionFactors {
 		cp.ConversionFactors[k] = v
+	}
+	if src.Synonyms != nil {
+		cp.Synonyms = make(map[string]string, len(src.Synonyms))
+		for k, v := range src.Synonyms {
+			cp.Synonyms[k] = v
+		}
 	}
 	return cp
 }
 
-func applySubmissionToMemory(mem *MemoryData, items []PurchaseSubmissionItem) {
-	if mem.ProductAliases == nil {
-		mem.ProductAliases = make(map[string]int64)
+func applySubmissionToMemory(mem *MemoryData, in PurchaseMemoryInput) {
+	ensureMemoryMaps(mem)
+	if in.SupplierID > 0 {
+		if nameKey := NormalizeText(in.RawSupplierName); len(nameKey) >= 3 {
+			mem.SupplierAliases[nameKey] = in.SupplierID
+		}
+		if nitDigits := NormalizeDigits(cleanTaxID(in.RawSupplierNIT)); len(nitDigits) >= 7 {
+			mem.SupplierAliases[SupplierNITAliasKey(nitDigits)] = in.SupplierID
+		}
 	}
-	if mem.ConversionFactors == nil {
-		mem.ConversionFactors = make(map[string]float64)
+	supKey := ""
+	if in.SupplierID > 0 {
+		supKey = strconv.FormatInt(in.SupplierID, 10)
 	}
-	for _, it := range items {
+	for _, it := range in.Items {
 		if it.ProductID <= 0 {
 			continue
 		}
 		if key := NormalizeText(CleanProductDescription(it.RawDescription)); key != "" {
 			mem.ProductAliases[key] = it.ProductID
+			if supKey != "" {
+				if mem.SupplierProductAliases[supKey] == nil {
+					mem.SupplierProductAliases[supKey] = make(map[string]int64)
+				}
+				mem.SupplierProductAliases[supKey][key] = it.ProductID
+			}
+		}
+		if supKey != "" {
+			if mem.SupplierHistory[supKey] == nil {
+				mem.SupplierHistory[supKey] = make(map[string]SupplierProductStat)
+			}
+			prodKey := strconv.FormatInt(it.ProductID, 10)
+			stat := mem.SupplierHistory[supKey][prodKey]
+			stat.Count++
+			if in.PurchaseDate.After(stat.LastSeen) {
+				stat.LastSeen = in.PurchaseDate.UTC()
+			}
+			mem.SupplierHistory[supKey][prodKey] = stat
 		}
 		if it.PurchaseUnitID != nil && *it.PurchaseUnitID > 0 && it.ConversionFactor > 0 {
 			mem.ConversionFactors[ConversionKey(it.ProductID, *it.PurchaseUnitID)] = it.ConversionFactor
