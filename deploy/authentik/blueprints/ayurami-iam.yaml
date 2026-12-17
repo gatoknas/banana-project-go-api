@@ -83,7 +83,7 @@ entries:
     attrs:
       name: "Ayurami Web Admin"
       slug: "ayurami-web"
-      protocol_provider: !KeyOf provider-ayurami-web
+      provider: !KeyOf provider-ayurami-web
       meta_launch_url: "https://admin.ayurami.com"
       meta_description: "Panel administrativo de Ayurami (Vue 3)"
       open_in_new_tab: false
@@ -124,7 +124,7 @@ entries:
     attrs:
       name: "Banana Mobile POS"
       slug: "ayurami-mobile-pos"
-      protocol_provider: !KeyOf provider-ayurami-mobile-pos
+      provider: !KeyOf provider-ayurami-mobile-pos
       meta_description: "Punto de venta móvil por voz (Android Kotlin)"
 
   # ===========================================================================
@@ -165,7 +165,7 @@ entries:
     attrs:
       name: "Ayurami Receipt Scanner"
       slug: "ayurami-receipt-scanner"
-      protocol_provider: !KeyOf provider-ayurami-receipt-scanner
+      provider: !KeyOf provider-ayurami-receipt-scanner
       meta_description: "Escáner local de facturas con IA (Ollama)"
 
   # ===========================================================================
@@ -206,5 +206,5 @@ entries:
     attrs:
       name: "Ayurami Bruno API Collection"
       slug: "ayurami-bruno"
-      protocol_provider: !KeyOf provider-ayurami-bruno
+      provider: !KeyOf provider-ayurami-bruno
       meta_description: "Suite de pruebas API en Bruno"

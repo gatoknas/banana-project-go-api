@@ -88,4 +88,5 @@ volumes:
 
 networks:
   authentik-net:
-    driver: bridge
+    name: banana-net
+    external: true

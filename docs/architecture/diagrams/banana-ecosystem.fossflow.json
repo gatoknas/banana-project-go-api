@@ -138,6 +138,13 @@
       "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmZWYwOGEiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNlYWIzMDgiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiNhMTYyMDciIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiMzOGJkZjgiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj4zRCBET0NTPC90ZXh0PiA8dGV4dCB4PSI2MCIgeT0iNTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJTZWdvZSBVSSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjkiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuOSI+OjgwOTA8L3RleHQ+IDwvc3ZnPg==",
       "collection": "imported",
       "isIsometric": true
+    },
+    {
+      "id": "icon-authentik",
+      "name": "Authentik OIDC IAM (auth.ayurami.com)",
+      "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTM2IiB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEzNiI+IDxwb2x5Z29uIHBvaW50cz0iNjAsMTM0IDExMiwxMDggNjAsODIgOCwxMDgiIGZpbGw9IiMwZjE3MmEiIG9wYWNpdHk9IjAuMTgiLz4gPHBvbHlnb24gcG9pbnRzPSI2MCwyMiAxMDgsNDYgNjAsNzAgMTIsNDYiIGZpbGw9IiNmZGJhNzQiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsMjggOTgsNDcgNjAsNjYgMjIsNDciIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZlZjA4YSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuODUiLz4gPHBvbHlnb24gcG9pbnRzPSIxMiw0NiA2MCw3MCA2MCwxMjIgMTIsOTgiIGZpbGw9IiNlYTU4MGMiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxwb2x5Z29uIHBvaW50cz0iNjAsNzAgMTA4LDQ2IDEwOCw5OCA2MCwxMjIiIGZpbGw9IiM5YTM0MTIiIHN0cm9rZT0iIzBmMTcyYSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9IjY0IiB4Mj0iNDgiIHkyPSI3NyIgc3Ryb2tlPSIjZmVmMDhhIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+IDxsaW5lIHgxPSIyMiIgeTE9Ijc1IiB4Mj0iNDIiIHkyPSI4NSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC42NSIvPiA8Y2lyY2xlIGN4PSIyNSIgY3k9IjkwIiByPSIyLjYiIGZpbGw9IiNmZWYwOGEiLz4gPGNpcmNsZSBjeD0iMzQiIGN5PSI5NC41IiByPSIyLjYiIGZpbGw9IiM0YWRlODAiLz4gPHRleHQgeD0iNjAiIHk9IjQ2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iU2Vnb2UgVUksQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMS41IiBmb250LXdlaWdodD0iODAwIiBmaWxsPSIjMGYxNzJhIj5BVVRIRU5USUs8L3RleHQ+IDx0ZXh0IHg9IjYwIiB5PSI1NiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IlNlZ29lIFVJLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iOSIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC45Ij5PSURDPC90ZXh0PiA8L3N2Zz4=",
+      "collection": "imported",
+      "isIsometric": true
     }
   ],
   "colors": [
@@ -233,7 +240,7 @@
       "id": "go-rest-api",
       "name": "Banana Go REST API (Go 1.26)",
       "icon": "icon-go-api",
-      "description": "<p><strong>Repository:</strong> <code>banana-project-go-api</code></p><p><strong>Stack:</strong> Go 1.26 standard <code>net/http</code>, pgx/v5 pool, JWT v5 + Refresh rotation, RBAC (<code>admin</code> / <code>salesperson</code>), Uber Zap structured logging, robfig/cron.</p><p><strong>Endpoints:</strong> Local <code>:8082</code> | Prod <code>https://api.ayurami.com</code></p>"
+      "description": "<p><strong>Repository:</strong> <code>banana-project-go-api</code></p><p><strong>Stack:</strong> Go 1.26 standard <code>net/http</code>, pgx/v5 pool, strict Authentik OIDC JWKS (RS256/ES256), RBAC (<code>ayurami-admin</code> / <code>ayurami-salesperson</code>), Uber Zap structured logging, robfig/cron.</p><p><strong>Endpoints:</strong> Local <code>:8082</code> | Prod <code>https://api.ayurami.com</code></p>"
     },
     {
       "id": "scalar-openapi",
@@ -263,13 +270,13 @@
       "id": "public-dns",
       "name": "Public DNS (ayurami.com)",
       "icon": "icon-dns-cloud",
-      "description": "<p><strong>Domains:</strong> <code>ayurami.com</code>, <code>admin.ayurami.com</code>, <code>api.ayurami.com</code></p><p><strong>Role:</strong> Routes public HTTPS client traffic to the Hostinger Ubuntu LTS VPS ingress.</p>"
+      "description": "<p><strong>Domains:</strong> <code>ayurami.com</code>, <code>admin.ayurami.com</code>, <code>api.ayurami.com</code>, <code>auth.ayurami.com</code></p><p><strong>Role:</strong> Routes public HTTPS client traffic to the Hostinger Ubuntu LTS VPS ingress.</p>"
     },
     {
       "id": "caddy-proxy",
       "name": "Caddy Reverse Proxy (TLS)",
       "icon": "icon-caddy-tls",
-      "description": "<p><strong>Ingress:</strong> Public TCP <code>:80</code> / <code>:443</code> with automatic Let's Encrypt HTTPS</p><p><strong>Routing:</strong> Terminates TLS and proxies <code>admin.ayurami.com</code> to loopback <code>banana-web</code> and <code>api.ayurami.com</code> to loopback <code>banana-go-api</code>.</p>"
+      "description": "<p><strong>Ingress:</strong> Public TCP <code>:80</code> / <code>:443</code> with automatic Let's Encrypt HTTPS</p><p><strong>Routing:</strong> Terminates TLS and proxies <code>admin.ayurami.com</code> to loopback <code>banana-web</code>, <code>api.ayurami.com</code> to loopback <code>banana-go-api</code>, and <code>auth.ayurami.com</code> to loopback <code>authentik-server</code>.</p>"
     },
     {
       "id": "prod-web-nginx",
@@ -312,6 +319,12 @@
       "name": "FossFLOW Studio (:8090)",
       "icon": "icon-fossflow",
       "description": "<p><strong>Container:</strong> <code>fossflow-banana</code> (<code>http://localhost:8090</code>)</p><p><strong>Role:</strong> Interactive 3D isometric architecture canvas persisting JSON models directly into <code>docs/architecture/diagrams/</code>.</p>"
+    },
+    {
+      "id": "authentik-iam",
+      "name": "Authentik OIDC IAM (auth.ayurami.com)",
+      "icon": "icon-authentik",
+      "description": "<p><strong>Stack:</strong> Authentik 2025.10 (MIT open-source, PostgreSQL-only, zero Redis) on <code>banana-net</code></p><p><strong>Binding:</strong> VPS loopback <code>127.0.0.1:9000</code> behind Caddy TLS at <code>https://auth.ayurami.com</code></p><p><strong>Role:</strong> Centralized OIDC/PKCE IdP, strong password policy, MFA/Passkeys, brute-force lockout, and RBAC groups.</p>"
     }
   ],
   "views": [
@@ -470,6 +483,13 @@
           }
         },
         {
+          "id": "authentik-iam",
+          "tile": {
+            "x": 1,
+            "y": -4
+          }
+        },
+        {
           "id": "go-rest-api",
           "tile": {
             "x": 1,
@@ -533,7 +553,73 @@
               }
             }
           ],
-          "description": "HTTPS REST + JWT"
+          "description": "HTTPS REST + OIDC JWT"
+        },
+        {
+          "id": "v1-c-web-auth",
+          "color": "col-edge",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-web-auth-src",
+              "ref": {
+                "item": "ayurami-web"
+              }
+            },
+            {
+              "id": "v1-c-web-auth-dst",
+              "ref": {
+                "item": "authentik-iam"
+              }
+            }
+          ],
+          "description": "OIDC PKCE SSO"
+        },
+        {
+          "id": "v1-c-pos-auth",
+          "color": "col-edge",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-pos-auth-src",
+              "ref": {
+                "item": "android-pos"
+              }
+            },
+            {
+              "id": "v1-c-pos-auth-dst",
+              "ref": {
+                "item": "authentik-iam"
+              }
+            }
+          ],
+          "description": "AppAuth PKCE"
+        },
+        {
+          "id": "v1-c-api-auth",
+          "color": "col-go",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v1-c-api-auth-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v1-c-api-auth-dst",
+              "ref": {
+                "item": "authentik-iam"
+              }
+            }
+          ],
+          "description": "JWKS RS256 Verify"
         },
         {
           "id": "v1-c-voice-pos",
@@ -883,6 +969,13 @@
           }
         },
         {
+          "id": "authentik-iam",
+          "tile": {
+            "x": 6,
+            "y": -5
+          }
+        },
+        {
           "id": "prod-web-nginx",
           "tile": {
             "x": 4,
@@ -1029,6 +1122,28 @@
           "description": "127.0.0.1:3000"
         },
         {
+          "id": "v2-c-caddy-auth",
+          "color": "col-edge",
+          "width": 2,
+          "style": "SOLID",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-caddy-auth-src",
+              "ref": {
+                "item": "caddy-proxy"
+              }
+            },
+            {
+              "id": "v2-c-caddy-auth-dst",
+              "ref": {
+                "item": "authentik-iam"
+              }
+            }
+          ],
+          "description": "127.0.0.1:9000"
+        },
+        {
           "id": "v2-c-caddy-api",
           "color": "col-go",
           "width": 2,
@@ -1049,6 +1164,28 @@
             }
           ],
           "description": "127.0.0.1:8080"
+        },
+        {
+          "id": "v2-c-api-auth",
+          "color": "col-go",
+          "width": 2,
+          "style": "DASHED",
+          "showArrow": true,
+          "anchors": [
+            {
+              "id": "v2-c-api-auth-src",
+              "ref": {
+                "item": "go-rest-api"
+              }
+            },
+            {
+              "id": "v2-c-api-auth-dst",
+              "ref": {
+                "item": "authentik-iam"
+              }
+            }
+          ],
+          "description": "JWKS RS256"
         },
         {
           "id": "v2-c-api-pg",

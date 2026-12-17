@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"org.banana.project/api/internal/auth"
@@ -14,26 +13,11 @@ import (
 )
 
 var (
-	usernameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,20}$`)
-
 	// ErrUserInactive is returned when a resolved local user account is disabled.
 	ErrUserInactive = auth.ErrUserInactive
 	// ErrExternalSubConflict is returned when an existing local username is already bound to a different OIDC subject.
 	ErrExternalSubConflict = auth.ErrExternalSubConflict
 )
-
-func IsValidUsername(username string) bool {
-	return usernameRegex.MatchString(username)
-}
-
-type UserRequest struct {
-	FullName string  `json:"fullName"`
-	Username string  `json:"username"`
-	Password string  `json:"password,omitempty"`
-	Email    *string `json:"email,omitempty"`
-	Role     string  `json:"role"`
-	IsActive bool    `json:"isActive"`
-}
 
 // OIDCUserInfo aliases verified identity attributes extracted from an Authentik OIDC JWT.
 type OIDCUserInfo = auth.OIDCClaims
@@ -60,92 +44,11 @@ func (s *UserService) ListUsers(ctx context.Context) ([]models.User, error) {
 	return s.repo.List(ctx)
 }
 
-func (s *UserService) CreateUser(ctx context.Context, req UserRequest) (int64, error) {
-	if req.FullName == "" {
-		return 0, errors.New("full name is required")
-	}
-
-	username := strings.ToLower(strings.TrimSpace(req.Username))
-	if !IsValidUsername(username) {
-		return 0, errors.New("username must be between 3 and 20 characters and contain only letters, numbers, underscores, or hyphens")
-	}
-
-	if req.Password == "" {
-		return 0, errors.New("password is required")
-	}
-
-	if !isValidRole(req.Role) {
-		return 0, errors.New("invalid role, must be 'ayurami-admin' or 'ayurami-salesperson'")
-	}
-
-	hash, err := auth.HashPassword(req.Password)
-	if err != nil {
-		return 0, err
-	}
-
-	user := &models.User{
-		FullName:     req.FullName,
-		Username:     username,
-		PasswordHash: hash,
-		Email:        normalizeOptionalEmail(req.Email),
-		Role:         req.Role,
-		IsActive:     req.IsActive,
-	}
-
-	return s.repo.Create(ctx, user)
-}
-
-func (s *UserService) UpdateUser(ctx context.Context, id int64, req UserRequest) error {
-	existing, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	if req.FullName != "" {
-		existing.FullName = req.FullName
-	}
-
-	if req.Username != "" {
-		username := strings.ToLower(strings.TrimSpace(req.Username))
-		if !IsValidUsername(username) {
-			return errors.New("username must be between 3 and 20 characters and contain only letters, numbers, underscores, or hyphens")
-		}
-		existing.Username = username
-	}
-
-	if req.Password != "" {
-		hash, err := auth.HashPassword(req.Password)
-		if err != nil {
-			return err
-		}
-		existing.PasswordHash = hash
-	}
-
-	if req.Email != nil {
-		existing.Email = normalizeOptionalEmail(req.Email)
-	}
-
-	if req.Role != "" {
-		if !isValidRole(req.Role) {
-			return errors.New("invalid role, must be 'ayurami-admin' or 'ayurami-salesperson'")
-		}
-		existing.Role = req.Role
-	}
-
-	existing.IsActive = req.IsActive
-
-	return s.repo.Update(ctx, existing)
-}
-
-func (s *UserService) DeleteUser(ctx context.Context, id int64) error {
-	return s.repo.Delete(ctx, id)
-}
-
 // ResolveOIDCUser resolves an Authentik OIDC identity to a local users row so
 // foreign keys (such as sales.user_id) remain valid without storing passwords locally:
 //  1. Look up by external_sub (fast path).
-//  2. Fall back to one-time linking against an existing legacy user by username.
-//  3. Otherwise JIT-provision a slim local user profile (password_hash = NULL).
+//  2. Fall back to one-time linking against an existing legacy user when preferred_username is explicit.
+//  3. Otherwise JIT-provision a slim local user profile.
 func (s *UserService) ResolveOIDCUser(ctx context.Context, info OIDCUserInfo) (*models.User, error) {
 	sub := strings.TrimSpace(info.Subject)
 	if sub == "" {
@@ -184,7 +87,7 @@ func (s *UserService) ResolveOIDCUser(ctx context.Context, info OIDCUserInfo) (*
 		return nil, fmt.Errorf("failed to query user by external_sub: %w", err)
 	}
 
-	// 2. Fallback: one-time link to existing legacy user ONLY when preferred_username is explicitly present
+	// 2. Fallback: one-time link to existing local user ONLY when preferred_username is explicitly present
 	if explicitUsername != "" {
 		legacy, err := s.repo.GetByUsername(ctx, username)
 		if err == nil {
@@ -206,7 +109,7 @@ func (s *UserService) ResolveOIDCUser(ctx context.Context, info OIDCUserInfo) (*
 		}
 	}
 
-	// 3. JIT-provision slim local user record (no local password)
+	// 3. JIT-provision slim local user record
 	newUser := &models.User{
 		FullName:    fullName,
 		Username:    username,
@@ -232,17 +135,6 @@ func (s *UserService) ResolveOIDCUser(ctx context.Context, info OIDCUserInfo) (*
 
 func isValidRole(role string) bool {
 	return role == "ayurami-admin" || role == "ayurami-salesperson"
-}
-
-func normalizeOptionalEmail(email *string) *string {
-	if email == nil {
-		return nil
-	}
-	trimmed := strings.ToLower(strings.TrimSpace(*email))
-	if trimmed == "" {
-		return nil
-	}
-	return &trimmed
 }
 
 func deriveOIDCUsername(info OIDCUserInfo, sub string) string {

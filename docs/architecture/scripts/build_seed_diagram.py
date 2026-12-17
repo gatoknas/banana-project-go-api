@@ -206,6 +206,11 @@ def build_icons() -> List[Dict[str, Any]]:
             "FossFLOW Isometric Studio",
             make_iso_cube_svg("#fef08a", "#eab308", "#a16207", "#38bdf8", "3D DOCS", ":8090"),
         ),
+        (
+            "icon-authentik",
+            "Authentik OIDC IAM (auth.ayurami.com)",
+            make_iso_cube_svg("#fdba74", "#ea580c", "#9a3412", "#fef08a", "AUTHENTIK", "OIDC"),
+        ),
     ]
     return [
         {
@@ -322,8 +327,8 @@ def build_model() -> Dict[str, Any]:
             "icon": "icon-go-api",
             "description": (
                 "<p><strong>Repository:</strong> <code>banana-project-go-api</code></p>"
-                "<p><strong>Stack:</strong> Go 1.26 standard <code>net/http</code>, pgx/v5 pool, JWT v5 + Refresh rotation, "
-                "RBAC (<code>admin</code> / <code>salesperson</code>), Uber Zap structured logging, robfig/cron.</p>"
+                "<p><strong>Stack:</strong> Go 1.26 standard <code>net/http</code>, pgx/v5 pool, strict Authentik OIDC JWKS (RS256/ES256), "
+                "RBAC (<code>ayurami-admin</code> / <code>ayurami-salesperson</code>), Uber Zap structured logging, robfig/cron.</p>"
                 "<p><strong>Endpoints:</strong> Local <code>:8082</code> | Prod <code>https://api.ayurami.com</code></p>"
             ),
         },
@@ -373,7 +378,7 @@ def build_model() -> Dict[str, Any]:
             "name": "Public DNS (ayurami.com)",
             "icon": "icon-dns-cloud",
             "description": (
-                "<p><strong>Domains:</strong> <code>ayurami.com</code>, <code>admin.ayurami.com</code>, <code>api.ayurami.com</code></p>"
+                "<p><strong>Domains:</strong> <code>ayurami.com</code>, <code>admin.ayurami.com</code>, <code>api.ayurami.com</code>, <code>auth.ayurami.com</code></p>"
                 "<p><strong>Role:</strong> Routes public HTTPS client traffic to the Hostinger Ubuntu LTS VPS ingress.</p>"
             ),
         },
@@ -383,8 +388,8 @@ def build_model() -> Dict[str, Any]:
             "icon": "icon-caddy-tls",
             "description": (
                 "<p><strong>Ingress:</strong> Public TCP <code>:80</code> / <code>:443</code> with automatic Let's Encrypt HTTPS</p>"
-                "<p><strong>Routing:</strong> Terminates TLS and proxies <code>admin.ayurami.com</code> to loopback <code>banana-web</code> "
-                "and <code>api.ayurami.com</code> to loopback <code>banana-go-api</code>.</p>"
+                "<p><strong>Routing:</strong> Terminates TLS and proxies <code>admin.ayurami.com</code> to loopback <code>banana-web</code>, "
+                "<code>api.ayurami.com</code> to loopback <code>banana-go-api</code>, and <code>auth.ayurami.com</code> to loopback <code>authentik-server</code>.</p>"
             ),
         },
         {
@@ -453,6 +458,16 @@ def build_model() -> Dict[str, Any]:
                 "directly into <code>docs/architecture/diagrams/</code>.</p>"
             ),
         },
+        {
+            "id": "authentik-iam",
+            "name": "Authentik OIDC IAM (auth.ayurami.com)",
+            "icon": "icon-authentik",
+            "description": (
+                "<p><strong>Stack:</strong> Authentik 2025.10 (MIT open-source, PostgreSQL-only, zero Redis) on <code>banana-net</code></p>"
+                "<p><strong>Binding:</strong> VPS loopback <code>127.0.0.1:9000</code> behind Caddy TLS at <code>https://auth.ayurami.com</code></p>"
+                "<p><strong>Role:</strong> Centralized OIDC/PKCE IdP, strong password policy, MFA/Passkeys, brute-force lockout, and RBAC groups.</p>"
+            ),
+        },
     ]
 
     views = [
@@ -483,6 +498,7 @@ def build_model() -> Dict[str, Any]:
                 {"id": "mobile-voice-nlp", "tile": {"x": -8, "y": 1}},
                 {"id": "mobile-sqldelight", "tile": {"x": -8, "y": 4}},
                 {"id": "bruno-collection", "tile": {"x": -5, "y": 7}},
+                {"id": "authentik-iam", "tile": {"x": 1, "y": -4}},
                 {"id": "go-rest-api", "tile": {"x": 1, "y": -1}},
                 {"id": "scalar-openapi", "tile": {"x": 1, "y": 4}},
                 {"id": "postgresql-db", "tile": {"x": 8, "y": -3}},
@@ -491,7 +507,10 @@ def build_model() -> Dict[str, Any]:
                 {"id": "grafana-ops", "tile": {"x": 9, "y": 8}},
             ],
             "connectors": [
-                conn("v1-c-web-api", "ayurami-web", "go-rest-api", "col-banana", "HTTPS REST + JWT"),
+                conn("v1-c-web-api", "ayurami-web", "go-rest-api", "col-banana", "HTTPS REST + OIDC JWT"),
+                conn("v1-c-web-auth", "ayurami-web", "authentik-iam", "col-edge", "OIDC PKCE SSO"),
+                conn("v1-c-pos-auth", "android-pos", "authentik-iam", "col-edge", "AppAuth PKCE"),
+                conn("v1-c-api-auth", "go-rest-api", "authentik-iam", "col-go", "JWKS RS256 Verify", "DASHED"),
                 conn("v1-c-voice-pos", "mobile-voice-nlp", "android-pos", "col-mobile", "Parsed Spanish Order"),
                 conn("v1-c-pos-sqlite", "android-pos", "mobile-sqldelight", "col-emerald", "Offline SQLDelight"),
                 conn("v1-c-pos-api", "android-pos", "go-rest-api", "col-mobile", "Retrofit + JWT + Trace"),
@@ -528,6 +547,7 @@ def build_model() -> Dict[str, Any]:
                 {"id": "public-dns", "tile": {"x": -8, "y": 0}},
                 {"id": "android-pos", "tile": {"x": -9, "y": 4}},
                 {"id": "caddy-proxy", "tile": {"x": -2, "y": 0}},
+                {"id": "authentik-iam", "tile": {"x": 6, "y": -5}},
                 {"id": "prod-web-nginx", "tile": {"x": 4, "y": -3}},
                 {"id": "go-rest-api", "tile": {"x": 4, "y": 1}},
                 {"id": "postgresql-db", "tile": {"x": 8, "y": 1}},
@@ -542,7 +562,9 @@ def build_model() -> Dict[str, Any]:
                 conn("v2-c-pos-dns", "android-pos", "public-dns", "col-mobile", "api.ayurami.com"),
                 conn("v2-c-dns-caddy", "public-dns", "caddy-proxy", "col-edge", "TLS 1.3 (:443)"),
                 conn("v2-c-caddy-web", "caddy-proxy", "prod-web-nginx", "col-emerald", "127.0.0.1:3000"),
+                conn("v2-c-caddy-auth", "caddy-proxy", "authentik-iam", "col-edge", "127.0.0.1:9000"),
                 conn("v2-c-caddy-api", "caddy-proxy", "go-rest-api", "col-go", "127.0.0.1:8080"),
+                conn("v2-c-api-auth", "go-rest-api", "authentik-iam", "col-go", "JWKS RS256", "DASHED"),
                 conn("v2-c-api-pg", "go-rest-api", "postgresql-db", "col-pg", "127.0.0.1:5432"),
                 conn("v2-c-api-sheets", "go-rest-api", "google-sheets-sync", "col-emerald", "HTTPS OAuth2"),
                 conn("v2-c-api-loki", "go-rest-api", "loki-promtail", "col-obs", "Promtail Scrape", "DASHED"),

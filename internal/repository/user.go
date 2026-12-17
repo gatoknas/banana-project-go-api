@@ -15,7 +15,6 @@ type UserRepository interface {
 	List(ctx context.Context) ([]models.User, error)
 	Create(ctx context.Context, u *models.User) (int64, error)
 	Update(ctx context.Context, u *models.User) error
-	Delete(ctx context.Context, id int64) error
 }
 
 type SQLUserRepository struct {
@@ -32,16 +31,14 @@ type rowScanner interface {
 
 func scanUser(row rowScanner) (*models.User, error) {
 	var (
-		u            models.User
-		passwordHash sql.NullString
-		externalSub  sql.NullString
-		email        sql.NullString
+		u           models.User
+		externalSub sql.NullString
+		email       sql.NullString
 	)
 	if err := row.Scan(
 		&u.ID,
 		&u.FullName,
 		&u.Username,
-		&passwordHash,
 		&externalSub,
 		&email,
 		&u.Role,
@@ -49,9 +46,6 @@ func scanUser(row rowScanner) (*models.User, error) {
 		&u.CreatedAt,
 	); err != nil {
 		return nil, err
-	}
-	if passwordHash.Valid {
-		u.PasswordHash = passwordHash.String
 	}
 	if externalSub.Valid {
 		s := externalSub.String
@@ -62,13 +56,6 @@ func scanUser(row rowScanner) (*models.User, error) {
 		u.Email = &e
 	}
 	return &u, nil
-}
-
-func nullableString(val string) sql.NullString {
-	if val == "" {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: val, Valid: true}
 }
 
 func nullableStringPtr(ptr *string) sql.NullString {
@@ -82,7 +69,7 @@ func nullableStringPtr(ptr *string) sql.NullString {
 	return sql.NullString{String: trimmed, Valid: true}
 }
 
-const userSelectColumns = `id, full_name, username, password_hash, external_sub, email, role, is_active, created_at`
+const userSelectColumns = `id, full_name, username, external_sub, email, role, is_active, created_at`
 
 func (r *SQLUserRepository) GetByID(ctx context.Context, id int64) (*models.User, error) {
 	row := r.db.QueryRowContext(ctx,
@@ -134,11 +121,10 @@ func (r *SQLUserRepository) List(ctx context.Context) ([]models.User, error) {
 func (r *SQLUserRepository) Create(ctx context.Context, u *models.User) (int64, error) {
 	var userID int64
 	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO users (full_name, username, password_hash, external_sub, email, role, is_active) 
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		`INSERT INTO users (full_name, username, external_sub, email, role, is_active) 
+		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
 		u.FullName,
 		u.Username,
-		nullableString(u.PasswordHash),
 		nullableStringPtr(u.ExternalSub),
 		nullableStringPtr(u.Email),
 		u.Role,
@@ -153,32 +139,16 @@ func (r *SQLUserRepository) Create(ctx context.Context, u *models.User) (int64, 
 func (r *SQLUserRepository) Update(ctx context.Context, u *models.User) error {
 	res, err := r.db.ExecContext(ctx,
 		`UPDATE users 
-		 SET full_name = $1, username = $2, password_hash = $3, external_sub = $4, email = $5, role = $6, is_active = $7
-		 WHERE id = $8`,
+		 SET full_name = $1, username = $2, external_sub = $3, email = $4, role = $5, is_active = $6
+		 WHERE id = $7`,
 		u.FullName,
 		u.Username,
-		nullableString(u.PasswordHash),
 		nullableStringPtr(u.ExternalSub),
 		nullableStringPtr(u.Email),
 		u.Role,
 		u.IsActive,
 		u.ID,
 	)
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
-}
-
-func (r *SQLUserRepository) Delete(ctx context.Context, id int64) error {
-	res, err := r.db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", id)
 	if err != nil {
 		return err
 	}

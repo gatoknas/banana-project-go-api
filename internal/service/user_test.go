@@ -17,7 +17,6 @@ type mockUserRepository struct {
 	listFunc             func(ctx context.Context) ([]models.User, error)
 	createFunc           func(ctx context.Context, u *models.User) (int64, error)
 	updateFunc           func(ctx context.Context, u *models.User) error
-	deleteFunc           func(ctx context.Context, id int64) error
 }
 
 func (m *mockUserRepository) GetByID(ctx context.Context, id int64) (*models.User, error) {
@@ -38,9 +37,6 @@ func (m *mockUserRepository) Create(ctx context.Context, u *models.User) (int64,
 func (m *mockUserRepository) Update(ctx context.Context, u *models.User) error {
 	return m.updateFunc(ctx, u)
 }
-func (m *mockUserRepository) Delete(ctx context.Context, id int64) error {
-	return m.deleteFunc(ctx, id)
-}
 
 func TestUserService_ResolveOIDCUser(t *testing.T) {
 	otherSub := "different-sub"
@@ -55,15 +51,15 @@ func TestUserService_ResolveOIDCUser(t *testing.T) {
 		wantErrIs error
 	}{
 		{
-			name: "missing subject fails",
-			info: service.OIDCUserInfo{Role: "ayurami-admin"},
-			repo: &mockUserRepository{},
+			name:    "missing subject fails",
+			info:    service.OIDCUserInfo{Role: "ayurami-admin"},
+			repo:    &mockUserRepository{},
 			wantErr: true,
 		},
 		{
-			name: "invalid role fails",
-			info: service.OIDCUserInfo{Subject: "sub-1", Role: "invalid"},
-			repo: &mockUserRepository{},
+			name:    "invalid role fails",
+			info:    service.OIDCUserInfo{Subject: "sub-1", Role: "invalid"},
+			repo:    &mockUserRepository{},
 			wantErr: true,
 		},
 		{
@@ -100,7 +96,7 @@ func TestUserService_ResolveOIDCUser(t *testing.T) {
 			wantErrIs: service.ErrUserInactive,
 		},
 		{
-			name: "one-time link existing legacy user by username",
+			name: "one-time link existing local user by explicit preferred_username",
 			info: service.OIDCUserInfo{
 				Subject:  "ak-sub-new",
 				Username: "Admin",
@@ -149,11 +145,8 @@ func TestUserService_ResolveOIDCUser(t *testing.T) {
 				getByExternalSubFunc: func(ctx context.Context, sub string) (*models.User, error) {
 					return nil, sql.ErrNoRows
 				},
-				getByUsernameFunc: func(ctx context.Context, username string) (*models.User, error) {
-					return nil, sql.ErrNoRows
-				},
 				createFunc: func(ctx context.Context, u *models.User) (int64, error) {
-					if u.Username != "cajero" || u.PasswordHash != "" || u.ExternalSub == nil {
+					if u.Username != "cajero" || u.ExternalSub == nil {
 						return 0, errors.New("unexpected JIT user fields")
 					}
 					return 77, nil
@@ -226,123 +219,21 @@ func TestUserService_ResolveOIDCUser(t *testing.T) {
 	}
 }
 
-func TestUserService_CRUD(t *testing.T) {
-	email := "USER@ayurami.com"
-	tests := []struct {
-		name    string
-		run     func(svc *service.UserService) error
-		repo    *mockUserRepository
-		wantErr bool
-	}{
-		{
-			name: "CreateUser success",
-			run: func(svc *service.UserService) error {
-				_, err := svc.CreateUser(context.Background(), service.UserRequest{
-					FullName: "Jane",
-					Username: "jane_1",
-					Password: "strongpassword",
-					Email:    &email,
-					Role:     "ayurami-admin",
-					IsActive: true,
-				})
-				return err
-			},
-			repo: &mockUserRepository{
-				createFunc: func(ctx context.Context, u *models.User) (int64, error) { return 1, nil },
-			},
-		},
-		{
-			name: "CreateUser validation errors",
-			run: func(svc *service.UserService) error {
-				if _, err := svc.CreateUser(context.Background(), service.UserRequest{}); err == nil {
-					return errors.New("expected error for empty fullname")
-				}
-				if _, err := svc.CreateUser(context.Background(), service.UserRequest{FullName: "A", Username: "x"}); err == nil {
-					return errors.New("expected error for short username")
-				}
-				if _, err := svc.CreateUser(context.Background(), service.UserRequest{FullName: "A", Username: "valid_user"}); err == nil {
-					return errors.New("expected error for empty password")
-				}
-				if _, err := svc.CreateUser(context.Background(), service.UserRequest{FullName: "A", Username: "valid_user", Password: "pw", Role: "bad"}); err == nil {
-					return errors.New("expected error for invalid role")
-				}
-				return nil
-			},
-			repo: &mockUserRepository{},
-		},
-		{
-			name: "UpdateUser success",
-			run: func(svc *service.UserService) error {
-				return svc.UpdateUser(context.Background(), 1, service.UserRequest{
-					FullName: "Jane New",
-					Username: "jane_2",
-					Password: "newpassword",
-					Email:    &email,
-					Role:     "ayurami-salesperson",
-					IsActive: false,
-				})
-			},
-			repo: &mockUserRepository{
-				getByIDFunc: func(ctx context.Context, id int64) (*models.User, error) {
-					return &models.User{ID: id, Username: "jane_1"}, nil
-				},
-				updateFunc: func(ctx context.Context, u *models.User) error { return nil },
-			},
-		},
-		{
-			name: "UpdateUser invalid username",
-			run: func(svc *service.UserService) error {
-				return svc.UpdateUser(context.Background(), 1, service.UserRequest{Username: "!"})
-			},
-			repo: &mockUserRepository{
-				getByIDFunc: func(ctx context.Context, id int64) (*models.User, error) {
-					return &models.User{ID: id}, nil
-				},
-			},
-			wantErr: true,
-		},
-		{
-			name: "UpdateUser invalid role",
-			run: func(svc *service.UserService) error {
-				return svc.UpdateUser(context.Background(), 1, service.UserRequest{Role: "nope"})
-			},
-			repo: &mockUserRepository{
-				getByIDFunc: func(ctx context.Context, id int64) (*models.User, error) {
-					return &models.User{ID: id}, nil
-				},
-			},
-			wantErr: true,
-		},
-		{
-			name: "GetUserByID, GetUserByUsername, ListUsers, DeleteUser",
-			run: func(svc *service.UserService) error {
-				if _, err := svc.GetUserByID(context.Background(), 1); err != nil {
-					return err
-				}
-				if _, err := svc.GetUserByUsername(context.Background(), " ADMIN "); err != nil {
-					return err
-				}
-				if _, err := svc.ListUsers(context.Background()); err != nil {
-					return err
-				}
-				return svc.DeleteUser(context.Background(), 1)
-			},
-			repo: &mockUserRepository{
-				getByIDFunc:       func(ctx context.Context, id int64) (*models.User, error) { return &models.User{ID: id}, nil },
-				getByUsernameFunc: func(ctx context.Context, u string) (*models.User, error) { return &models.User{Username: u}, nil },
-				listFunc:          func(ctx context.Context) ([]models.User, error) { return []models.User{}, nil },
-				deleteFunc:        func(ctx context.Context, id int64) error { return nil },
-			},
-		},
+func TestUserService_ReadMethods(t *testing.T) {
+	repo := &mockUserRepository{
+		getByIDFunc:       func(ctx context.Context, id int64) (*models.User, error) { return &models.User{ID: id}, nil },
+		getByUsernameFunc: func(ctx context.Context, u string) (*models.User, error) { return &models.User{Username: u}, nil },
+		listFunc:          func(ctx context.Context) ([]models.User, error) { return []models.User{}, nil },
 	}
+	svc := service.NewUserService(repo, nil)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := service.NewUserService(tt.repo, nil)
-			err := tt.run(svc)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
+	if _, err := svc.GetUserByID(context.Background(), 1); err != nil {
+		t.Fatalf("GetUserByID error: %v", err)
+	}
+	if u, err := svc.GetUserByUsername(context.Background(), " ADMIN "); err != nil || u.Username != "admin" {
+		t.Fatalf("GetUserByUsername got (%+v, %v)", u, err)
+	}
+	if _, err := svc.ListUsers(context.Background()); err != nil {
+		t.Fatalf("ListUsers error: %v", err)
 	}
 }

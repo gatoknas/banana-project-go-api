@@ -21,6 +21,17 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// Claims holds the authenticated operator's resolved identity and role injected into request context.
+type Claims struct {
+	UserID       int64  `json:"id"`
+	Username     string `json:"username"`
+	Role         string `json:"role"`
+	TokenType    string `json:"token_type"`
+	ExternalSub  string `json:"external_sub,omitempty"`
+	AuthProvider string `json:"auth_provider,omitempty"`
+	jwt.RegisteredClaims
+}
+
 // AuthMode controls which authentication tokens are accepted by the API.
 type AuthMode string
 
