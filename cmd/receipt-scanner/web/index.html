@@ -750,18 +750,28 @@
           <option value="http://localhost:8082">Local Dev (http://localhost:8082)</option>
         </select>
       </div>
-      <div class="field">
-        <label for="loginUser">Usuario</label>
-        <input id="loginUser" type="text" placeholder="ej. admin" value="admin" autocomplete="username" required />
-      </div>
-      <div class="field">
-        <label for="loginPass">Contraseña</label>
-        <input id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password" required />
-      </div>
       <div id="loginMsg" class="login-msg" role="alert"></div>
-      <button id="loginBtn" class="primary login-submit" type="submit">
-        Iniciar Sesión
+      <button id="oidcLoginBtn" class="primary login-submit" type="button">
+        🔐 Iniciar Sesión con Authentik
       </button>
+      <details id="legacyLoginDetails" style="margin-top:8px;">
+        <summary style="cursor:pointer; font-size:12px; font-weight:800; color:var(--crimson); text-align:center;">
+          Usar acceso local (transición)
+        </summary>
+        <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+          <div class="field">
+            <label for="loginUser">Usuario</label>
+            <input id="loginUser" type="text" placeholder="ej. admin" value="admin" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="loginPass">Contraseña</label>
+            <input id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password" required />
+          </div>
+          <button id="loginBtn" class="primary login-submit" type="submit">
+            Iniciar Sesión Local
+          </button>
+        </div>
+      </details>
     </form>
   </div>
 
@@ -1127,6 +1137,24 @@ async function refreshCatalog() {
   $('authMsg').textContent = `Catálogo cargado: ${state.catalog.suppliers.length} proveedores · ${state.catalog.products.length} productos`;
   renderActiveReview();
 }
+
+$('oidcLoginBtn').addEventListener('click', () => {
+  $('oidcLoginBtn').disabled = true;
+  setLoginMsg('Redirigiendo a Authentik...', 'info');
+  const target = encodeURIComponent($('targetSelect').value);
+  window.location.href = '/auth/login?target=' + target;
+});
+
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const authErr = params.get('auth_error');
+  if (authErr) {
+    setLoginMsg(authErr, 'err');
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, document.title, '/');
+    }
+  }
+})();
 
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();

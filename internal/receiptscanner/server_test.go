@@ -55,7 +55,14 @@ func (m *mockAyuramiClient) Login(ctx context.Context, baseURL, username, passwo
 	if m.loginErr != nil {
 		return AuthStatus{}, m.loginErr
 	}
-	m.status = AuthStatus{Authenticated: true, BaseURL: baseURL, Username: username}
+	m.status = AuthStatus{Authenticated: true, BaseURL: baseURL, Username: username, AuthProvider: "legacy"}
+	return m.status, nil
+}
+func (m *mockAyuramiClient) LoginWithOIDC(ctx context.Context, baseURL string, tokens OIDCTokens, refresher TokenRefresher) (AuthStatus, error) {
+	if m.loginErr != nil {
+		return AuthStatus{}, m.loginErr
+	}
+	m.status = AuthStatus{Authenticated: true, BaseURL: baseURL, Username: "oidc-user", FullName: "OIDC User", AuthProvider: "oidc"}
 	return m.status, nil
 }
 func (m *mockAyuramiClient) Logout()            { m.status.Authenticated = false; m.status.Username = "" }
@@ -730,4 +737,93 @@ func TestServerRerankerIntegrationAndFallback(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServer_OIDCRoutes(t *testing.T) {
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Form.Get("code") == "valid-code" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  "oidc-tok",
+				"refresh_token": "oidc-ref",
+				"expires_in":    1800,
+			})
+			return
+		}
+		http.Error(w, "invalid_grant", http.StatusBadRequest)
+	}))
+	defer tokenServer.Close()
+
+	oidcClient, err := NewOIDCClient(OIDCConfig{
+		IssuerURL:   DefaultOIDCIssuerURL,
+		ClientID:    "ayurami-receipt-scanner",
+		RedirectURI: "http://127.0.0.1:8095/auth/callback",
+		TokenURL:    tokenServer.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewOIDCClient: %v", err)
+	}
+
+	t.Run("unconfigured OIDC returns 503 on /auth/login and /auth/callback", func(t *testing.T) {
+		srv := NewServer(&mockExtractor{}, &mockAyuramiClient{}, nil, nil, nil)
+		for _, path := range []string{"/auth/login", "/auth/callback"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			w := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(w, req)
+			if w.Code != http.StatusServiceUnavailable {
+				t.Errorf("%s status = %d, want 503", path, w.Code)
+			}
+		}
+	})
+
+	t.Run("login redirects to Authentik and callback completes OIDC session", func(t *testing.T) {
+		apiMock := &mockAyuramiClient{}
+		srv := NewServer(&mockExtractor{}, apiMock, nil, nil, nil)
+		srv.SetOIDC(oidcClient)
+
+		// 1. GET /auth/login
+		req := httptest.NewRequest(http.MethodGet, "/auth/login?target=https://api.ayurami.com", nil)
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusFound {
+			t.Fatalf("expected 302 redirect, got %d", w.Code)
+		}
+		loc := w.Header().Get("Location")
+		if !strings.Contains(loc, "code_challenge_method=S256") {
+			t.Fatalf("expected PKCE S256 in redirect URL, got %q", loc)
+		}
+		// Extract state from redirect location
+		stateIdx := strings.Index(loc, "state=")
+		stateVal := loc[stateIdx+len("state="):]
+		if amp := strings.Index(stateVal, "&"); amp >= 0 {
+			stateVal = stateVal[:amp]
+		}
+
+		// 2. GET /auth/callback with valid code & state
+		cbReq := httptest.NewRequest(http.MethodGet, "/auth/callback?state="+stateVal+"&code=valid-code", nil)
+		cbW := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(cbW, cbReq)
+		if cbW.Code != http.StatusFound || cbW.Header().Get("Location") != "/" {
+			t.Fatalf("expected redirect to /, got %d -> %q", cbW.Code, cbW.Header().Get("Location"))
+		}
+		if !apiMock.Status().Authenticated || apiMock.Status().AuthProvider != "oidc" {
+			t.Errorf("expected authenticated OIDC session, got %+v", apiMock.Status())
+		}
+
+		// 3. GET /auth/callback with IdP error redirects with auth_error
+		errReq := httptest.NewRequest(http.MethodGet, "/auth/callback?error=access_denied&error_description=cancelled", nil)
+		errW := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(errW, errReq)
+		if errW.Code != http.StatusFound || !strings.Contains(errW.Header().Get("Location"), "auth_error=cancelled") {
+			t.Errorf("expected auth_error redirect, got %d -> %q", errW.Code, errW.Header().Get("Location"))
+		}
+
+		// 4. GET /auth/callback with invalid state redirects with auth_error
+		badReq := httptest.NewRequest(http.MethodGet, "/auth/callback?state=bad&code=valid-code", nil)
+		badW := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(badW, badReq)
+		if badW.Code != http.StatusFound || !strings.Contains(badW.Header().Get("Location"), "auth_error=") {
+			t.Errorf("expected auth_error redirect on bad state, got %d -> %q", badW.Code, badW.Header().Get("Location"))
+		}
+	})
 }
