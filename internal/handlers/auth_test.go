@@ -112,6 +112,22 @@ func TestAuthHandler_Login(t *testing.T) {
 			expectedStatus: http.StatusInternalServerError,
 		},
 		{
+			name: "OIDC-Managed User Without Local Password",
+			body: `{"username":"oidcuser","password":"anypassword"}`,
+			mockRepo: &MockUserRepo{
+				GetByUsernameFunc: func(ctx context.Context, username string) (*models.User, error) {
+					return &models.User{
+						ID:           2,
+						Username:     "oidcuser",
+						PasswordHash: "",
+						Role:         "ayurami-salesperson",
+						IsActive:     true,
+					}, nil
+				},
+			},
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
 			name: "Malformed Password Hash",
 			body: `{"username":"admin","password":"password"}`,
 			mockRepo: &MockUserRepo{

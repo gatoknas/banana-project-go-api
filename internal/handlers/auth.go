@@ -39,8 +39,9 @@ func NewAuthHandler(us *service.UserService, logger *zap.Logger) *AuthHandler {
 }
 
 // Login handles POST /login
-// @Summary      User Login
-// @Description  Authenticates a user and returns a JWT token.
+// @Summary      User Login (Deprecated)
+// @Description  Deprecated: use Authentik OIDC PKCE at https://auth.ayurami.com. Authenticates a legacy local user and returns an HS256 JWT pair while AUTH_MODE is legacy or dual.
+// @Deprecated
 // @Tags         auth
 // @Accept       json
 // @Produce      json
@@ -85,6 +86,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if user.PasswordHash == "" {
+		log.Warn("login failed: user is OIDC-managed without local password", zap.String("username", username))
+		http.Error(w, "Invalid credentials", http.StatusUnauthorized)
+		return
+	}
+
 	valid, err := auth.VerifyPassword(req.Password, user.PasswordHash)
 	if err != nil {
 		log.Error("failed to verify password hash", zap.String("username", username), zap.Error(err))
@@ -123,8 +130,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 // Refresh handles POST /refresh
-// @Summary      Refresh JWT Token
-// @Description  Generates a new token pair using a valid refresh token.
+// @Summary      Refresh JWT Token (Deprecated)
+// @Description  Deprecated: use Authentik OIDC refresh tokens. Generates a new legacy HS256 token pair while AUTH_MODE is legacy or dual.
+// @Deprecated
 // @Tags         auth
 // @Accept       json
 // @Produce      json

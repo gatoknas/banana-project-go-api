@@ -165,7 +165,9 @@ CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     full_name VARCHAR(100) NOT NULL,
     username VARCHAR(50) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
+    password_hash VARCHAR(255) NULL,
+    external_sub VARCHAR(255) NULL,
+    email VARCHAR(255) NULL,
     role VARCHAR(20) NOT NULL DEFAULT 'Cajero', -- Administrator, Cajero
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
@@ -281,3 +283,4 @@ CREATE INDEX idx_sales_sale_date ON sales (sale_date);
 CREATE INDEX idx_suppliers_company_name ON suppliers (company_name);
 CREATE INDEX idx_email_receipts_received_at ON email_receipts (received_at);
 CREATE INDEX idx_email_receipts_transaction_date ON email_receipts (transaction_date);
+CREATE UNIQUE INDEX idx_users_external_sub ON users (external_sub) WHERE external_sub IS NOT NULL;

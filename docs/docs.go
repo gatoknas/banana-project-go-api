@@ -272,6 +272,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/me": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the resolved local user profile, role, email, and authentication provider (oidc or legacy) for the caller. Requires ayurami-admin or ayurami-salesperson.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Get current authenticated user",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.MeResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "User not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/products": {
             "get": {
                 "security": [
@@ -1514,7 +1557,7 @@ const docTemplate = `{
         },
         "/login": {
             "post": {
-                "description": "Authenticates a user and returns a JWT token.",
+                "description": "Deprecated: use Authentik OIDC PKCE at https://auth.ayurami.com. Authenticates a legacy local user and returns an HS256 JWT pair while AUTH_MODE is legacy or dual.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1524,7 +1567,8 @@ const docTemplate = `{
                 "tags": [
                     "auth"
                 ],
-                "summary": "User Login",
+                "summary": "User Login (Deprecated)",
+                "deprecated": true,
                 "parameters": [
                     {
                         "description": "User Credentials",
@@ -1572,7 +1616,7 @@ const docTemplate = `{
         },
         "/refresh": {
             "post": {
-                "description": "Generates a new token pair using a valid refresh token.",
+                "description": "Deprecated: use Authentik OIDC refresh tokens. Generates a new legacy HS256 token pair while AUTH_MODE is legacy or dual.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1582,7 +1626,8 @@ const docTemplate = `{
                 "tags": [
                     "auth"
                 ],
-                "summary": "Refresh JWT Token",
+                "summary": "Refresh JWT Token (Deprecated)",
+                "deprecated": true,
                 "parameters": [
                     {
                         "description": "Refresh Token",
@@ -1942,6 +1987,35 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unit": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.MeResponse": {
+            "type": "object",
+            "properties": {
+                "authProvider": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "externalSub": {
+                    "type": "string"
+                },
+                "fullName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "isActive": {
+                    "type": "boolean"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }
@@ -2413,6 +2487,14 @@ const docTemplate = `{
                     "description": "CreatedAt is the registration timestamp (Spanish: Creado En).",
                     "type": "string"
                 },
+                "email": {
+                    "description": "Email is the operator's email address synced from Authentik (Spanish: Correo Electrónico).",
+                    "type": "string"
+                },
+                "externalSub": {
+                    "description": "ExternalSub is the immutable OIDC subject identifier from Authentik (Spanish: Identificador Externo OIDC).",
+                    "type": "string"
+                },
                 "fullName": {
                     "description": "FullName is the operator's real name (Spanish: Nombre Completo).",
                     "type": "string"
@@ -2426,7 +2508,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "role": {
-                    "description": "Role is the authorization role (e.g. Administrator, Cajero) (Spanish: Rol).",
+                    "description": "Role is the authorization role (e.g. ayurami-admin, ayurami-salesperson) (Spanish: Rol).",
                     "type": "string"
                 },
                 "username": {
@@ -2607,6 +2689,9 @@ const docTemplate = `{
         "service.UserRequest": {
             "type": "object",
             "properties": {
+                "email": {
+                    "type": "string"
+                },
                 "fullName": {
                     "type": "string"
                 },
@@ -2627,7 +2712,7 @@ const docTemplate = `{
     },
     "securityDefinitions": {
         "BearerAuth": {
-            "description": "Type \"Bearer \" followed by the JWT obtained from POST /login.",
+            "description": "Type \"Bearer \" followed by an Authentik OIDC access token (or legacy JWT during dual-auth migration).",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"

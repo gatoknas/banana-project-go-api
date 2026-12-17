@@ -3,12 +3,15 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"go.uber.org/zap"
+	"org.banana.project/api/internal/auth"
 	"org.banana.project/api/internal/middleware"
+	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/service"
 )
 
@@ -221,5 +224,55 @@ func (h *UserHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(MessageResponse{
 		Status:  "success",
 		Message: "User deleted successfully",
+	})
+}
+
+// Me handles GET /api/v1/me
+// @Summary      Get current authenticated user
+// @Description  Returns the resolved local user profile, role, email, and authentication provider (oidc or legacy) for the caller. Requires ayurami-admin or ayurami-salesperson.
+// @Tags         users
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  models.MeResponse
+// @Failure      401  {string}  string "Unauthorized"
+// @Failure      404  {string}  string "User not found"
+// @Failure      500  {string}  string "Internal server error"
+// @Router       /api/v1/me [get]
+func (h *UserHandler) Me(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	log := middleware.LoggerWithTrace(ctx, h.logger)
+
+	claims, ok := auth.GetAyuramiClaims(ctx)
+	if !ok {
+		http.Error(w, "Unauthorized: missing authentication context", http.StatusUnauthorized)
+		return
+	}
+
+	u, err := h.service.GetUserByID(ctx, claims.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		log.Warn("authenticated user not found in local database", zap.Int64("user_id", claims.UserID))
+		http.Error(w, "User not found", http.StatusNotFound)
+		return
+	} else if err != nil {
+		log.Error("failed to query current user", zap.Int64("user_id", claims.UserID), zap.Error(err))
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	provider := claims.AuthProvider
+	if provider == "" {
+		provider = "legacy"
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(models.MeResponse{
+		ID:           u.ID,
+		FullName:     u.FullName,
+		Username:     u.Username,
+		Email:        u.Email,
+		Role:         u.Role,
+		IsActive:     u.IsActive,
+		ExternalSub:  u.ExternalSub,
+		AuthProvider: provider,
 	})
 }

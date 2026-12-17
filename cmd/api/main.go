@@ -35,7 +35,7 @@ import (
 // @securityDefinitions.apikey BearerAuth
 // @in header
 // @name Authorization
-// @description Type "Bearer " followed by the JWT obtained from POST /login.
+// @description Type "Bearer " followed by an Authentik OIDC access token (or legacy JWT during dual-auth migration).
 
 func main() {
 	// Load environment variables from .env file
@@ -59,8 +59,17 @@ func main() {
 		logger.Info("No .env file found, relying on environment variables")
 	}
 
+	// Parse authentication mode (legacy | dual | oidc)
+	authMode, err := auth.ParseAuthMode(os.Getenv("AUTH_MODE"))
+	if err != nil {
+		logger.Fatal("Invalid authentication mode configuration", zap.Error(err))
+	}
+
 	// Validate required environment variables
-	requiredEnvVars := []string{"DATABASE_URL", "JWT_SECRET"}
+	requiredEnvVars := []string{"DATABASE_URL"}
+	if authMode != auth.AuthModeOIDC {
+		requiredEnvVars = append(requiredEnvVars, "JWT_SECRET")
+	}
 	missingVars := false
 	for _, envVar := range requiredEnvVars {
 		if os.Getenv(envVar) == "" {
@@ -70,6 +79,23 @@ func main() {
 	}
 	if missingVars {
 		logger.Fatal("Application failed to start due to missing environment variables")
+	}
+
+	var oidcVerifier auth.OIDCVerifier
+	if authMode == auth.AuthModeDual || authMode == auth.AuthModeOIDC {
+		oidcCfg, err := auth.LoadOIDCConfigFromEnv()
+		if err != nil {
+			logger.Fatal("Missing or invalid OIDC configuration", zap.Error(err))
+		}
+		oidcVerifier, err = auth.NewJWKSValidator(oidcCfg)
+		if err != nil {
+			logger.Fatal("Failed to initialize OIDC JWKS validator", zap.Error(err))
+		}
+		logger.Info("OIDC JWKS authentication initialized",
+			zap.String("auth_mode", string(authMode)),
+			zap.Strings("issuers", oidcCfg.Issuers),
+			zap.String("jwks_url", oidcCfg.JWKSURL),
+		)
 	}
 
 	dbURL := os.Getenv("DATABASE_URL")
@@ -91,7 +117,7 @@ func main() {
 	}
 
 	// Setup Router
-	router := setupRouter(logger)
+	router := setupRouter(logger, authMode, oidcVerifier)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -141,7 +167,7 @@ func initLogger(env string) (*zap.Logger, error) {
 }
 
 // setupRouter instantiates and wires services, repositories, handlers, and middlewares
-func setupRouter(logger *zap.Logger) http.Handler {
+func setupRouter(logger *zap.Logger, authMode auth.AuthMode, oidcVerifier auth.OIDCVerifier) http.Handler {
 	mux := http.NewServeMux()
 
 	// Wire user dependencies
@@ -158,8 +184,10 @@ func setupRouter(logger *zap.Logger) http.Handler {
 	mux.HandleFunc("GET /status", healthHandler.Health)
 	mux.HandleFunc("GET /hello", helloHandler.Hello)
 	mux.HandleFunc("GET /hello/logo.png", helloHandler.Logo)
-	mux.HandleFunc("POST /login", authHandler.Login)
-	mux.HandleFunc("POST /refresh", authHandler.Refresh)
+	if authMode != auth.AuthModeOIDC {
+		mux.HandleFunc("POST /login", authHandler.Login)
+		mux.HandleFunc("POST /refresh", authHandler.Refresh)
+	}
 
 	// API Documentation (Scalar UI)
 	mux.HandleFunc("GET /docs/swagger.json", func(w http.ResponseWriter, r *http.Request) {
@@ -194,6 +222,9 @@ func setupRouter(logger *zap.Logger) http.Handler {
 	// Define RBAC role groups
 	adminOnly := middleware.RequireRoles("ayurami-admin")
 	salesAndAdmin := middleware.RequireRoles("ayurami-admin", "ayurami-salesperson")
+
+	// Current authenticated user profile (Admin or Salesperson)
+	protectedMux.Handle("GET /me", salesAndAdmin(http.HandlerFunc(userHandler.Me)))
 
 	// User CRUD endpoints (Admin only)
 	protectedMux.Handle("POST /users", adminOnly(http.HandlerFunc(userHandler.Create)))
@@ -306,7 +337,13 @@ func setupRouter(logger *zap.Logger) http.Handler {
 
 	protectedMux.Handle("GET /dashboard/stats", salesAndAdmin(http.HandlerFunc(dashboardHandler.GetStats)))
 
-	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", middleware.RequireAuth(protectedMux)))
+	authMiddleware := middleware.RequireAuthWithConfig(middleware.AuthConfig{
+		Mode:         authMode,
+		OIDCVerifier: oidcVerifier,
+		UserResolver: userService,
+		Logger:       logger,
+	})
+	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", authMiddleware(protectedMux)))
 
 	return mux
 }
