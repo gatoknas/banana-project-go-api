@@ -16,26 +16,9 @@ type OIDCUserResolver interface {
 	ResolveOIDCUser(ctx context.Context, info auth.OIDCClaims) (*models.User, error)
 }
 
-// AuthConfig configures authentication verification for RequireAuthWithConfig.
-type AuthConfig struct {
-	Mode         auth.AuthMode
-	OIDCVerifier auth.OIDCVerifier
-	UserResolver OIDCUserResolver
-	Logger       *zap.Logger
-}
-
-// RequireAuth validates legacy HS256 bearer tokens (kept for backward compatibility).
-func RequireAuth(next http.Handler) http.Handler {
-	return RequireAuthWithConfig(AuthConfig{Mode: auth.AuthModeLegacy})(next)
-}
-
-// RequireAuthWithConfig returns a middleware supporting legacy, dual, or strict OIDC authentication.
-func RequireAuthWithConfig(cfg AuthConfig) func(http.Handler) http.Handler {
-	mode := cfg.Mode
-	if mode == "" {
-		mode = auth.AuthModeLegacy
-	}
-	logger := cfg.Logger
+// RequireAuth returns a middleware enforcing strict Authentik OIDC (RS*/ES*) JWT authentication
+// and resolving the verified subject to a local users projection row.
+func RequireAuth(verifier auth.OIDCVerifier, resolver OIDCUserResolver, logger *zap.Logger) func(http.Handler) http.Handler {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
@@ -54,33 +37,19 @@ func RequireAuthWithConfig(cfg AuthConfig) func(http.Handler) http.Handler {
 				return
 			}
 
-			switch {
-			case strings.HasPrefix(alg, "RS") || strings.HasPrefix(alg, "ES"):
-				claims, status, msg := authenticateOIDC(r.Context(), mode, cfg.OIDCVerifier, cfg.UserResolver, logger, tokenString)
-				if status != 0 {
-					http.Error(w, msg, status)
-					return
-				}
-				ctx := auth.WithAyuramiUser(r.Context(), claims)
-				next.ServeHTTP(w, r.WithContext(ctx))
-
-			case strings.HasPrefix(alg, "HS"):
-				if mode == auth.AuthModeOIDC {
-					http.Error(w, "Unauthorized: legacy authentication is disabled", http.StatusUnauthorized)
-					return
-				}
-				claims, err := auth.ValidateToken(tokenString)
-				if err != nil || claims.TokenType == "refresh" {
-					http.Error(w, "Unauthorized: invalid token", http.StatusUnauthorized)
-					return
-				}
-				claims.AuthProvider = "legacy"
-				ctx := auth.WithAyuramiUser(r.Context(), claims)
-				next.ServeHTTP(w, r.WithContext(ctx))
-
-			default:
-				http.Error(w, "Unauthorized: unsupported token algorithm", http.StatusUnauthorized)
+			if !strings.HasPrefix(alg, "RS") && !strings.HasPrefix(alg, "ES") {
+				http.Error(w, "Unauthorized: only asymmetric OIDC tokens are accepted", http.StatusUnauthorized)
+				return
 			}
+
+			claims, status, msg := authenticateOIDC(r.Context(), verifier, resolver, logger, tokenString)
+			if status != 0 {
+				http.Error(w, msg, status)
+				return
+			}
+
+			ctx := auth.WithAyuramiUser(r.Context(), claims)
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
@@ -98,14 +67,13 @@ func extractBearerToken(authHeader string) (string, error) {
 
 func authenticateOIDC(
 	ctx context.Context,
-	mode auth.AuthMode,
 	verifier auth.OIDCVerifier,
 	resolver OIDCUserResolver,
 	logger *zap.Logger,
 	tokenString string,
 ) (*auth.Claims, int, string) {
-	if mode == auth.AuthModeLegacy || verifier == nil {
-		return nil, http.StatusUnauthorized, "Unauthorized: OIDC authentication is not enabled"
+	if verifier == nil {
+		return nil, http.StatusUnauthorized, "Unauthorized: OIDC verifier is not configured"
 	}
 
 	oidcClaims, err := verifier.Verify(ctx, tokenString)

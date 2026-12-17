@@ -165,10 +165,9 @@ CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     full_name VARCHAR(100) NOT NULL,
     username VARCHAR(50) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NULL,
     external_sub VARCHAR(255) NULL,
     email VARCHAR(255) NULL,
-    role VARCHAR(20) NOT NULL DEFAULT 'Cajero', -- Administrator, Cajero
+    role VARCHAR(20) NOT NULL DEFAULT 'ayurami-salesperson', -- ayurami-admin, ayurami-salesperson
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );

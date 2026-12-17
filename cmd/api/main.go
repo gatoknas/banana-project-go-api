@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
@@ -35,7 +34,7 @@ import (
 // @securityDefinitions.apikey BearerAuth
 // @in header
 // @name Authorization
-// @description Type "Bearer " followed by an Authentik OIDC access token (or legacy JWT during dual-auth migration).
+// @description Type "Bearer " followed by an Authentik OIDC access token.
 
 func main() {
 	// Load environment variables from .env file
@@ -59,44 +58,23 @@ func main() {
 		logger.Info("No .env file found, relying on environment variables")
 	}
 
-	// Parse authentication mode (legacy | dual | oidc)
-	authMode, err := auth.ParseAuthMode(os.Getenv("AUTH_MODE"))
-	if err != nil {
-		logger.Fatal("Invalid authentication mode configuration", zap.Error(err))
-	}
-
 	// Validate required environment variables
-	requiredEnvVars := []string{"DATABASE_URL"}
-	if authMode != auth.AuthModeOIDC {
-		requiredEnvVars = append(requiredEnvVars, "JWT_SECRET")
-	}
-	missingVars := false
-	for _, envVar := range requiredEnvVars {
-		if os.Getenv(envVar) == "" {
-			logger.Error("Missing required environment variable", zap.String("variable", envVar))
-			missingVars = true
-		}
-	}
-	if missingVars {
-		logger.Fatal("Application failed to start due to missing environment variables")
+	if os.Getenv("DATABASE_URL") == "" {
+		logger.Fatal("Missing required environment variable", zap.String("variable", "DATABASE_URL"))
 	}
 
-	var oidcVerifier auth.OIDCVerifier
-	if authMode == auth.AuthModeDual || authMode == auth.AuthModeOIDC {
-		oidcCfg, err := auth.LoadOIDCConfigFromEnv()
-		if err != nil {
-			logger.Fatal("Missing or invalid OIDC configuration", zap.Error(err))
-		}
-		oidcVerifier, err = auth.NewJWKSValidator(oidcCfg)
-		if err != nil {
-			logger.Fatal("Failed to initialize OIDC JWKS validator", zap.Error(err))
-		}
-		logger.Info("OIDC JWKS authentication initialized",
-			zap.String("auth_mode", string(authMode)),
-			zap.Strings("issuers", oidcCfg.Issuers),
-			zap.String("jwks_url", oidcCfg.JWKSURL),
-		)
+	oidcCfg, err := auth.LoadOIDCConfigFromEnv()
+	if err != nil {
+		logger.Fatal("Missing or invalid OIDC configuration", zap.Error(err))
 	}
+	oidcVerifier, err := auth.NewJWKSValidator(oidcCfg)
+	if err != nil {
+		logger.Fatal("Failed to initialize OIDC JWKS validator", zap.Error(err))
+	}
+	logger.Info("OIDC JWKS authentication initialized (strict OIDC-only mode)",
+		zap.Strings("issuers", oidcCfg.Issuers),
+		zap.String("jwks_url", oidcCfg.JWKSURL),
+	)
 
 	dbURL := os.Getenv("DATABASE_URL")
 
@@ -108,7 +86,6 @@ func main() {
 		if err := database.RunMigrations(database.DB, "db/migrations", logger); err != nil {
 			logger.Error("Failed to apply database migrations", zap.Error(err))
 		}
-		seedDefaultAdmin(database.DB, logger)
 		defer func() {
 			if err := database.Close(); err != nil {
 				logger.Error("Error closing database", zap.Error(err))
@@ -117,7 +94,7 @@ func main() {
 	}
 
 	// Setup Router
-	router := setupRouter(logger, authMode, oidcVerifier)
+	router := setupRouter(logger, oidcVerifier)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -167,7 +144,7 @@ func initLogger(env string) (*zap.Logger, error) {
 }
 
 // setupRouter instantiates and wires services, repositories, handlers, and middlewares
-func setupRouter(logger *zap.Logger, authMode auth.AuthMode, oidcVerifier auth.OIDCVerifier) http.Handler {
+func setupRouter(logger *zap.Logger, oidcVerifier auth.OIDCVerifier) http.Handler {
 	mux := http.NewServeMux()
 
 	// Wire user dependencies
@@ -175,8 +152,7 @@ func setupRouter(logger *zap.Logger, authMode auth.AuthMode, oidcVerifier auth.O
 	userService := service.NewUserService(userRepo, database.DB)
 	userHandler := handlers.NewUserHandler(userService, logger)
 
-	// Instantiate handlers with dependencies
-	authHandler := handlers.NewAuthHandler(userService, logger)
+	// Instantiate public handlers with dependencies
 	healthHandler := handlers.NewHealthHandler(logger, database.DB)
 	helloHandler := handlers.NewHelloHandler(logger)
 
@@ -184,10 +160,6 @@ func setupRouter(logger *zap.Logger, authMode auth.AuthMode, oidcVerifier auth.O
 	mux.HandleFunc("GET /status", healthHandler.Health)
 	mux.HandleFunc("GET /hello", helloHandler.Hello)
 	mux.HandleFunc("GET /hello/logo.png", helloHandler.Logo)
-	if authMode != auth.AuthModeOIDC {
-		mux.HandleFunc("POST /login", authHandler.Login)
-		mux.HandleFunc("POST /refresh", authHandler.Refresh)
-	}
 
 	// API Documentation (Scalar UI)
 	mux.HandleFunc("GET /docs/swagger.json", func(w http.ResponseWriter, r *http.Request) {
@@ -226,12 +198,9 @@ func setupRouter(logger *zap.Logger, authMode auth.AuthMode, oidcVerifier auth.O
 	// Current authenticated user profile (Admin or Salesperson)
 	protectedMux.Handle("GET /me", salesAndAdmin(http.HandlerFunc(userHandler.Me)))
 
-	// User CRUD endpoints (Admin only)
-	protectedMux.Handle("POST /users", adminOnly(http.HandlerFunc(userHandler.Create)))
+	// Read-only Staff Directory endpoints (Admin only — user lifecycle managed in Authentik)
 	protectedMux.Handle("GET /users", adminOnly(http.HandlerFunc(userHandler.List)))
 	protectedMux.Handle("GET /users/{id}", adminOnly(http.HandlerFunc(userHandler.Get)))
-	protectedMux.Handle("PUT /users/{id}", adminOnly(http.HandlerFunc(userHandler.Update)))
-	protectedMux.Handle("DELETE /users/{id}", adminOnly(http.HandlerFunc(userHandler.Delete)))
 
 	// Wire sale dependencies
 	saleRepo := repository.NewSQLSaleRepository(database.DB)
@@ -337,12 +306,7 @@ func setupRouter(logger *zap.Logger, authMode auth.AuthMode, oidcVerifier auth.O
 
 	protectedMux.Handle("GET /dashboard/stats", salesAndAdmin(http.HandlerFunc(dashboardHandler.GetStats)))
 
-	authMiddleware := middleware.RequireAuthWithConfig(middleware.AuthConfig{
-		Mode:         authMode,
-		OIDCVerifier: oidcVerifier,
-		UserResolver: userService,
-		Logger:       logger,
-	})
+	authMiddleware := middleware.RequireAuth(oidcVerifier, userService, logger)
 	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", authMiddleware(protectedMux)))
 
 	return mux
@@ -409,36 +373,5 @@ func printBanner(env, port string) {
 	)
 
 	fmt.Println(boxStyle.Render(content))
-}
-
-// seedDefaultAdmin checks if the users table is empty and inserts a default admin user
-func seedDefaultAdmin(db *sql.DB, logger *zap.Logger) {
-	var count int
-	// Verify table exists first (if database has not run migrations yet it could error)
-	err := db.QueryRow("SELECT COUNT(*) FROM users").Scan(&count)
-	if err != nil {
-		logger.Warn("Skipped seeding admin user (users table might not exist yet)", zap.Error(err))
-		return
-	}
-
-	if count == 0 {
-		logger.Info("No users found in database. Seeding default admin user...")
-		hash, err := auth.HashPassword("adminpassword")
-		if err != nil {
-			logger.Error("Failed to hash default admin password", zap.Error(err))
-			return
-		}
-
-		_, err = db.Exec(
-			`INSERT INTO users (full_name, username, password_hash, role, is_active) 
-			 VALUES ($1, $2, $3, $4, $5)`,
-			"Admin Ayurami", "admin", hash, "ayurami-admin", true,
-		)
-		if err != nil {
-			logger.Error("Failed to seed default admin user", zap.Error(err))
-			return
-		}
-		logger.Info("Successfully seeded default admin user (username: admin, password: adminpassword)")
-	}
 }
 

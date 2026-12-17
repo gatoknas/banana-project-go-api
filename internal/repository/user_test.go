@@ -13,7 +13,7 @@ import (
 )
 
 var userCols = []string{
-	"id", "full_name", "username", "password_hash", "external_sub", "email", "role", "is_active", "created_at",
+	"id", "full_name", "username", "external_sub", "email", "role", "is_active", "created_at",
 }
 
 func TestSQLUserRepository_Getters(t *testing.T) {
@@ -27,7 +27,7 @@ func TestSQLUserRepository_Getters(t *testing.T) {
 		wantSubNil bool
 	}{
 		{
-			name: "GetByID with OIDC user (null password_hash)",
+			name: "GetByID with OIDC user",
 			call: func(r *repository.SQLUserRepository) (*models.User, error) {
 				return r.GetByID(context.Background(), 1)
 			},
@@ -35,14 +35,14 @@ func TestSQLUserRepository_Getters(t *testing.T) {
 				m.ExpectQuery("SELECT .* FROM users WHERE id = \\$1").
 					WithArgs(int64(1)).
 					WillReturnRows(sqlmock.NewRows(userCols).AddRow(
-						int64(1), "Ana", "ana", nil, "ak-sub-1", "ana@ayurami.com", "ayurami-admin", true, now,
+						int64(1), "Ana", "ana", "ak-sub-1", "ana@ayurami.com", "ayurami-admin", true, now,
 					))
 			},
 			wantErr:    false,
 			wantSubNil: false,
 		},
 		{
-			name: "GetByUsername with legacy user (null external_sub and email)",
+			name: "GetByUsername with unlinked historical user",
 			call: func(r *repository.SQLUserRepository) (*models.User, error) {
 				return r.GetByUsername(context.Background(), "admin")
 			},
@@ -50,7 +50,7 @@ func TestSQLUserRepository_Getters(t *testing.T) {
 				m.ExpectQuery("SELECT .* FROM users WHERE username = \\$1").
 					WithArgs("admin").
 					WillReturnRows(sqlmock.NewRows(userCols).AddRow(
-						int64(2), "Admin", "admin", "hash", nil, nil, "ayurami-admin", true, now,
+						int64(2), "Admin", "admin", nil, nil, "ayurami-admin", true, now,
 					))
 			},
 			wantErr:    false,
@@ -65,7 +65,7 @@ func TestSQLUserRepository_Getters(t *testing.T) {
 				m.ExpectQuery("SELECT .* FROM users WHERE external_sub = \\$1").
 					WithArgs("ak-sub-1").
 					WillReturnRows(sqlmock.NewRows(userCols).AddRow(
-						int64(1), "Ana", "ana", nil, "ak-sub-1", "ana@ayurami.com", "ayurami-admin", true, now,
+						int64(1), "Ana", "ana", "ak-sub-1", "ana@ayurami.com", "ayurami-admin", true, now,
 					))
 			},
 			wantErr: false,
@@ -123,8 +123,8 @@ func TestSQLUserRepository_List(t *testing.T) {
 			setupMock: func(m sqlmock.Sqlmock) {
 				m.ExpectQuery("SELECT .* FROM users ORDER BY full_name ASC").
 					WillReturnRows(sqlmock.NewRows(userCols).
-						AddRow(int64(1), "Ana", "ana", nil, "sub-1", "ana@ayurami.com", "ayurami-admin", true, now).
-						AddRow(int64(2), "Carlos", "carlos", "hash", nil, nil, "ayurami-salesperson", true, now))
+						AddRow(int64(1), "Ana", "ana", "sub-1", "ana@ayurami.com", "ayurami-admin", true, now).
+						AddRow(int64(2), "Carlos", "carlos", nil, nil, "ayurami-salesperson", true, now))
 			},
 			wantCount: 2,
 		},
@@ -171,7 +171,7 @@ func TestSQLUserRepository_Mutations(t *testing.T) {
 		wantErr   bool
 	}{
 		{
-			name: "Create OIDC user with nil password_hash",
+			name: "Create slim OIDC user",
 			run: func(r *repository.SQLUserRepository) error {
 				id, err := r.Create(context.Background(), &models.User{
 					FullName:    "Ana",
@@ -188,7 +188,7 @@ func TestSQLUserRepository_Mutations(t *testing.T) {
 			},
 			setupMock: func(m sqlmock.Sqlmock) {
 				m.ExpectQuery("INSERT INTO users").
-					WithArgs("Ana", "ana", sql.NullString{}, sql.NullString{String: sub, Valid: true}, sql.NullString{String: email, Valid: true}, "ayurami-admin", true).
+					WithArgs("Ana", "ana", sql.NullString{String: sub, Valid: true}, sql.NullString{String: email, Valid: true}, "ayurami-admin", true).
 					WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(9)))
 			},
 		},
@@ -207,14 +207,13 @@ func TestSQLUserRepository_Mutations(t *testing.T) {
 			name: "Update success",
 			run: func(r *repository.SQLUserRepository) error {
 				return r.Update(context.Background(), &models.User{
-					ID:           1,
-					FullName:     "Ana",
-					Username:     "ana",
-					PasswordHash: "hashed",
-					ExternalSub:  &sub,
-					Email:        &email,
-					Role:         "ayurami-admin",
-					IsActive:     true,
+					ID:          1,
+					FullName:    "Ana",
+					Username:    "ana",
+					ExternalSub: &sub,
+					Email:       &email,
+					Role:        "ayurami-admin",
+					IsActive:    true,
 				})
 			},
 			setupMock: func(m sqlmock.Sqlmock) {
@@ -228,25 +227,6 @@ func TestSQLUserRepository_Mutations(t *testing.T) {
 			},
 			setupMock: func(m sqlmock.Sqlmock) {
 				m.ExpectExec("UPDATE users").WillReturnResult(sqlmock.NewResult(0, 0))
-			},
-			wantErr: true,
-		},
-		{
-			name: "Delete success",
-			run: func(r *repository.SQLUserRepository) error {
-				return r.Delete(context.Background(), 1)
-			},
-			setupMock: func(m sqlmock.Sqlmock) {
-				m.ExpectExec("DELETE FROM users WHERE id = \\$1").WithArgs(int64(1)).WillReturnResult(sqlmock.NewResult(0, 1))
-			},
-		},
-		{
-			name: "Delete not found",
-			run: func(r *repository.SQLUserRepository) error {
-				return r.Delete(context.Background(), 99)
-			},
-			setupMock: func(m sqlmock.Sqlmock) {
-				m.ExpectExec("DELETE FROM users WHERE id = \\$1").WithArgs(int64(99)).WillReturnResult(sqlmock.NewResult(0, 0))
 			},
 			wantErr: true,
 		},

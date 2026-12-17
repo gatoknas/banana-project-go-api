@@ -1,19 +1,5 @@
 basePath: /
 definitions:
-  handlers.LoginRequest:
-    properties:
-      password:
-        type: string
-      username:
-        type: string
-    type: object
-  handlers.LoginResponse:
-    properties:
-      refreshToken:
-        type: string
-      token:
-        type: string
-    type: object
   handlers.MessageResponse:
     properties:
       id:
@@ -21,11 +7,6 @@ definitions:
       message:
         type: string
       status:
-        type: string
-    type: object
-  handlers.RefreshRequest:
-    properties:
-      refreshToken:
         type: string
     type: object
   handlers.SaleResponse:
@@ -616,13 +597,14 @@ definitions:
         description: 'FullName is the operator''s real name (Spanish: Nombre Completo).'
         type: string
       id:
-        description: 'ID is the unique identifier (Spanish: ID).'
+        description: 'ID is the unique local identifier referenced by sales.user_id
+          (Spanish: ID).'
         type: integer
       isActive:
         description: 'IsActive defines if the user account is enabled (Spanish: Activo).'
         type: boolean
       role:
-        description: 'Role is the authorization role (e.g. ayurami-admin, ayurami-salesperson)
+        description: 'Role is the authorization role (ayurami-admin or ayurami-salesperson)
           (Spanish: Rol).'
         type: string
       username:
@@ -738,21 +720,6 @@ definitions:
         type: integer
       skipped:
         type: integer
-    type: object
-  service.UserRequest:
-    properties:
-      email:
-        type: string
-      fullName:
-        type: string
-      isActive:
-        type: boolean
-      password:
-        type: string
-      role:
-        type: string
-      username:
-        type: string
     type: object
 host: localhost:8082
 info:
@@ -936,7 +903,7 @@ paths:
   /api/v1/me:
     get:
       description: Returns the resolved local user profile, role, email, and authentication
-        provider (oidc or legacy) for the caller. Requires ayurami-admin or ayurami-salesperson.
+        provider (oidc) for the caller. Requires ayurami-admin or ayurami-salesperson.
       produces:
       - application/json
       responses:
@@ -1595,8 +1562,9 @@ paths:
       - units-of-measure
   /api/v1/users:
     get:
-      description: Retrieves all registered users ordered alphabetically by name.
-        Requires the ayurami-admin role.
+      description: Retrieves all local staff profile projections synced from Authentik
+        ordered alphabetically by name. User lifecycle mutations are managed in Authentik
+        Admin Console. Requires the ayurami-admin role.
       produces:
       - application/json
       responses:
@@ -1612,77 +1580,13 @@ paths:
             type: string
       security:
       - BearerAuth: []
-      summary: List users
-      tags:
-      - users
-    post:
-      consumes:
-      - application/json
-      description: Creates a new system user (admin or salesperson) with a secure
-        hashed password. Requires the ayurami-admin role.
-      parameters:
-      - description: User Creation Payload
-        in: body
-        name: user
-        required: true
-        schema:
-          $ref: '#/definitions/service.UserRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/handlers.MessageResponse'
-        "400":
-          description: Bad request
-          schema:
-            type: string
-        "500":
-          description: Internal server error
-          schema:
-            type: string
-      security:
-      - BearerAuth: []
-      summary: Create a new user
+      summary: List synced staff directory
       tags:
       - users
   /api/v1/users/{id}:
-    delete:
-      description: Deletes a user from the system. Requires the ayurami-admin role.
-      parameters:
-      - description: User ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handlers.MessageResponse'
-        "400":
-          description: Bad request
-          schema:
-            type: string
-        "404":
-          description: User not found
-          schema:
-            type: string
-        "500":
-          description: Internal server error
-          schema:
-            type: string
-      security:
-      - BearerAuth: []
-      summary: Delete user
-      tags:
-      - users
     get:
-      description: Retrieves detailed user profile information. Requires the ayurami-admin
-        role.
+      description: Retrieves detailed local staff profile information synced from
+        Authentik. Requires the ayurami-admin role.
       parameters:
       - description: User ID
         in: path
@@ -1713,47 +1617,6 @@ paths:
       summary: Get user by ID
       tags:
       - users
-    put:
-      consumes:
-      - application/json
-      description: Updates a user's role, password, fullName, or status. Requires
-        the ayurami-admin role.
-      parameters:
-      - description: User ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: User Update Payload
-        in: body
-        name: user
-        required: true
-        schema:
-          $ref: '#/definitions/service.UserRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handlers.MessageResponse'
-        "400":
-          description: Bad request
-          schema:
-            type: string
-        "404":
-          description: User not found
-          schema:
-            type: string
-        "500":
-          description: Internal server error
-          schema:
-            type: string
-      security:
-      - BearerAuth: []
-      summary: Update user
-      tags:
-      - users
   /hello:
     get:
       description: Returns a simple web page with the centered logo and "hecho en
@@ -1781,79 +1644,6 @@ paths:
       summary: Logo image
       tags:
       - system
-  /login:
-    post:
-      consumes:
-      - application/json
-      deprecated: true
-      description: 'Deprecated: use Authentik OIDC PKCE at https://auth.ayurami.com.
-        Authenticates a legacy local user and returns an HS256 JWT pair while AUTH_MODE
-        is legacy or dual.'
-      parameters:
-      - description: User Credentials
-        in: body
-        name: credentials
-        required: true
-        schema:
-          $ref: '#/definitions/handlers.LoginRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handlers.LoginResponse'
-        "400":
-          description: 'Bad request: invalid JSON payload or missing username'
-          schema:
-            type: string
-        "401":
-          description: 'Unauthorized: invalid credentials'
-          schema:
-            type: string
-        "403":
-          description: 'Forbidden: account is inactive'
-          schema:
-            type: string
-        "500":
-          description: Internal server error
-          schema:
-            type: string
-      summary: User Login (Deprecated)
-      tags:
-      - auth
-  /refresh:
-    post:
-      consumes:
-      - application/json
-      deprecated: true
-      description: 'Deprecated: use Authentik OIDC refresh tokens. Generates a new
-        legacy HS256 token pair while AUTH_MODE is legacy or dual.'
-      parameters:
-      - description: Refresh Token
-        in: body
-        name: credentials
-        required: true
-        schema:
-          $ref: '#/definitions/handlers.RefreshRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handlers.LoginResponse'
-        "400":
-          description: Bad request
-          schema:
-            type: string
-        "401":
-          description: 'Unauthorized: invalid refresh token'
-          schema:
-            type: string
-      summary: Refresh JWT Token (Deprecated)
-      tags:
-      - auth
   /status:
     get:
       description: Checks if the API is running and verifies connection to the database.
@@ -1877,8 +1667,7 @@ paths:
       - system
 securityDefinitions:
   BearerAuth:
-    description: Type "Bearer " followed by an Authentik OIDC access token (or legacy
-      JWT during dual-auth migration).
+    description: Type "Bearer " followed by an Authentik OIDC access token.
     in: header
     name: Authorization
     type: apiKey
