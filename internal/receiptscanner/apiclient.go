@@ -22,6 +22,8 @@ type AuthStatus struct {
 	Authenticated bool   `json:"authenticated"`
 	BaseURL       string `json:"baseUrl"`
 	Username      string `json:"username,omitempty"`
+	FullName      string `json:"fullName,omitempty"`
+	AuthProvider  string `json:"authProvider,omitempty"`
 }
 
 // ErrNotAuthenticated is returned when an API call is attempted without an active session.
@@ -30,6 +32,7 @@ var ErrNotAuthenticated = errors.New("not authenticated against target Ayurami A
 // AyuramiClient defines the target REST API operations needed by the receipt scanner.
 type AyuramiClient interface {
 	Login(ctx context.Context, baseURL, username, password string) (AuthStatus, error)
+	LoginWithOIDC(ctx context.Context, baseURL string, tokens OIDCTokens, refresher TokenRefresher) (AuthStatus, error)
 	Logout()
 	Status() AuthStatus
 	FetchCatalog(ctx context.Context) (CatalogSnapshot, error)
@@ -41,12 +44,17 @@ type AyuramiClient interface {
 
 // HTTPAyuramiClient talks to a local or production Banana Project Go API using an in-memory JWT.
 type HTTPAyuramiClient struct {
-	mu         sync.RWMutex
-	baseURL    string
-	username   string
-	token      string
-	httpClient *http.Client
-	logger     *zap.Logger
+	mu           sync.RWMutex
+	baseURL      string
+	username     string
+	fullName     string
+	authProvider string
+	token        string
+	refreshToken string
+	tokenExpiry  time.Time
+	refresher    TokenRefresher
+	httpClient   *http.Client
+	logger       *zap.Logger
 }
 
 // NewHTTPAyuramiClient creates a client with a default target URL and HTTP timeout.
@@ -116,18 +124,83 @@ func (c *HTTPAyuramiClient) Login(ctx context.Context, baseURL, username, passwo
 	c.mu.Lock()
 	c.baseURL = target
 	c.username = user
+	c.fullName = ""
+	c.authProvider = "legacy"
 	c.token = loginResp.Token
+	c.refreshToken = ""
+	c.tokenExpiry = time.Time{}
+	c.refresher = nil
 	c.mu.Unlock()
 
 	c.logger.Info("authenticated against Ayurami API", zap.String("target", target), zap.String("username", user))
 	return c.Status(), nil
 }
 
-// Logout clears the in-memory JWT session.
+// LoginWithOIDC stores Authentik OIDC tokens strictly in memory and hydrates the operator profile via GET /api/v1/me.
+func (c *HTTPAyuramiClient) LoginWithOIDC(ctx context.Context, baseURL string, tokens OIDCTokens, refresher TokenRefresher) (AuthStatus, error) {
+	if strings.TrimSpace(tokens.AccessToken) == "" {
+		return AuthStatus{}, errors.New("OIDC access token is required")
+	}
+	target := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if target == "" {
+		c.mu.RLock()
+		target = c.baseURL
+		c.mu.RUnlock()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target+"/api/v1/me", nil)
+	if err != nil {
+		return AuthStatus{}, fmt.Errorf("failed to build /api/v1/me request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return AuthStatus{}, fmt.Errorf("failed to verify OIDC session against %s: %w", target, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return AuthStatus{}, fmt.Errorf("failed to read /api/v1/me response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return AuthStatus{}, fmt.Errorf("OIDC session rejected by API (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var me models.MeResponse
+	if err := json.Unmarshal(body, &me); err != nil {
+		return AuthStatus{}, fmt.Errorf("invalid /api/v1/me response: %w", err)
+	}
+
+	c.mu.Lock()
+	c.baseURL = target
+	c.username = me.Username
+	c.fullName = me.FullName
+	c.authProvider = "oidc"
+	c.token = tokens.AccessToken
+	c.refreshToken = tokens.RefreshToken
+	c.tokenExpiry = tokens.ExpiresAt
+	c.refresher = refresher
+	c.mu.Unlock()
+
+	c.logger.Info("authenticated against Ayurami API via Authentik OIDC",
+		zap.String("target", target),
+		zap.String("username", me.Username),
+	)
+	return c.Status(), nil
+}
+
+// Logout clears the in-memory JWT and OIDC refresh token session.
 func (c *HTTPAyuramiClient) Logout() {
 	c.mu.Lock()
 	c.token = ""
+	c.refreshToken = ""
+	c.tokenExpiry = time.Time{}
+	c.refresher = nil
 	c.username = ""
+	c.fullName = ""
+	c.authProvider = ""
 	c.mu.Unlock()
 }
 
@@ -139,6 +212,8 @@ func (c *HTTPAyuramiClient) Status() AuthStatus {
 		Authenticated: c.token != "",
 		BaseURL:       c.baseURL,
 		Username:      c.username,
+		FullName:      c.fullName,
+		AuthProvider:  c.authProvider,
 	}
 }
 
@@ -207,17 +282,38 @@ func (c *HTTPAyuramiClient) CreatePurchase(ctx context.Context, req service.Purc
 	return c.postCreate(ctx, "/api/v1/purchases", req)
 }
 
-func (c *HTTPAyuramiClient) authSnapshot() (string, string, error) {
+func (c *HTTPAyuramiClient) authSnapshot(ctx context.Context) (string, string, error) {
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.token == "" {
+	baseURL := c.baseURL
+	token := c.token
+	refreshTok := c.refreshToken
+	expiry := c.tokenExpiry
+	refresher := c.refresher
+	c.mu.RUnlock()
+
+	if token == "" {
 		return "", "", ErrNotAuthenticated
 	}
-	return c.baseURL, c.token, nil
+
+	if refresher != nil && refreshTok != "" && !expiry.IsZero() && time.Now().Add(30*time.Second).After(expiry) {
+		fresh, err := refresher.RefreshToken(ctx, refreshTok)
+		if err == nil && fresh.AccessToken != "" {
+			c.mu.Lock()
+			c.token = fresh.AccessToken
+			if fresh.RefreshToken != "" {
+				c.refreshToken = fresh.RefreshToken
+			}
+			c.tokenExpiry = fresh.ExpiresAt
+			token = c.token
+			c.mu.Unlock()
+		}
+	}
+
+	return baseURL, token, nil
 }
 
 func (c *HTTPAyuramiClient) getJSON(ctx context.Context, path string, dest any) error {
-	baseURL, token, err := c.authSnapshot()
+	baseURL, token, err := c.authSnapshot(ctx)
 	if err != nil {
 		return err
 	}
@@ -244,7 +340,7 @@ func (c *HTTPAyuramiClient) getJSON(ctx context.Context, path string, dest any) 
 }
 
 func (c *HTTPAyuramiClient) postCreate(ctx context.Context, path string, payload any) (int64, error) {
-	baseURL, token, err := c.authSnapshot()
+	baseURL, token, err := c.authSnapshot(ctx)
 	if err != nil {
 		return 0, err
 	}

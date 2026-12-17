@@ -38,6 +38,9 @@ type config struct {
 	embedCachePath string
 	rerankEnabled  bool
 	targetAPI      string
+	oidcIssuer     string
+	oidcClientID   string
+	oidcRedirect   string
 	memoryPath     string
 	synonymsPath   string
 	datasetDir     string
@@ -54,6 +57,9 @@ func parseConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.embedCachePath, "embed-cache", "", "Optional custom path for local catalog embedding cache JSON")
 	fs.BoolVar(&cfg.rerankEnabled, "rerank", true, "Enable batched text-only LLM re-ranker for uncertain product matches")
 	fs.StringVar(&cfg.targetAPI, "target", "https://api.ayurami.com", "Default target Ayurami API base URL")
+	fs.StringVar(&cfg.oidcIssuer, "oidc-issuer", receiptscanner.DefaultOIDCIssuerURL, "Authentik OIDC issuer URL (empty disables OIDC)")
+	fs.StringVar(&cfg.oidcClientID, "oidc-client-id", receiptscanner.DefaultOIDCClientID, "Authentik OIDC public PKCE client ID")
+	fs.StringVar(&cfg.oidcRedirect, "oidc-redirect-uri", "", "Optional OIDC callback URI (defaults to http://<addr>/auth/callback)")
 	fs.StringVar(&cfg.memoryPath, "memory", "", "Optional custom path for local alias/conversion memory JSON")
 	fs.StringVar(&cfg.synonymsPath, "synonyms", "", "Optional custom path for editable local synonyms JSON")
 	fs.StringVar(&cfg.datasetDir, "dataset", "", "Optional custom directory for local golden dataset capture")
@@ -97,6 +103,21 @@ func main() {
 	srv.SetFavicon(embeddedFaviconPNG)
 	srv.SetDataset(datasetStore)
 	srv.SetSynonyms(synStore)
+	if cfg.oidcIssuer != "" {
+		redirectURI := cfg.oidcRedirect
+		if redirectURI == "" {
+			redirectURI = "http://" + cfg.addr + "/auth/callback"
+		}
+		if oidcClient, err := receiptscanner.NewOIDCClient(receiptscanner.OIDCConfig{
+			IssuerURL:   cfg.oidcIssuer,
+			ClientID:    cfg.oidcClientID,
+			RedirectURI: redirectURI,
+		}); err != nil {
+			logger.Warn("failed to initialize OIDC client; legacy login only", zap.Error(err))
+		} else {
+			srv.SetOIDC(oidcClient)
+		}
+	}
 
 	embedCachePath := ""
 	if cfg.embedModel != "" && cfg.embedModel != "none" {

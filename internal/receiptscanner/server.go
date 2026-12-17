@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +39,7 @@ type Server struct {
 	embedCache *EmbeddingCache
 	reranker   Reranker
 	apiClient  AyuramiClient
+	oidc       *OIDCClient
 	memory     *MemoryStore
 	synonyms   *SynonymStore
 	dataset    *DatasetStore
@@ -97,11 +99,18 @@ func (s *Server) SetReranker(reranker Reranker) {
 	s.reranker = reranker
 }
 
+// SetOIDC attaches a local loopback Authentik OIDC PKCE client.
+func (s *Server) SetOIDC(oidc *OIDCClient) {
+	s.oidc = oidc
+}
+
 // Handler returns the configured http.Handler for the companion app.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", s.handleIndex)
 	mux.HandleFunc("GET /favicon.png", s.handleFavicon)
+	mux.HandleFunc("GET /auth/login", s.handleOIDCLogin)
+	mux.HandleFunc("GET /auth/callback", s.handleOIDCCallback)
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
@@ -171,8 +180,56 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"model":         model,
 		"embedModel":    embedModel,
 		"rerankModel":   rerankModel,
+		"oidcEnabled":   s.oidc != nil,
 		"auth":          s.apiClient.Status(),
 	})
+}
+
+func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
+	if s.oidc == nil {
+		writeError(w, http.StatusServiceUnavailable, "OIDC authentication is not configured")
+		return
+	}
+	target := strings.TrimSpace(r.URL.Query().Get("target"))
+	authURL, _, err := s.oidc.StartAuth(target)
+	if err != nil {
+		s.logger.Error("failed to start OIDC PKCE login", zap.Error(err))
+		http.Redirect(w, r, "/?auth_error="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, authURL, http.StatusFound)
+}
+
+func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	if s.oidc == nil {
+		writeError(w, http.StatusServiceUnavailable, "OIDC authentication is not configured")
+		return
+	}
+	if errCode := strings.TrimSpace(r.URL.Query().Get("error")); errCode != "" {
+		desc := strings.TrimSpace(r.URL.Query().Get("error_description"))
+		if desc == "" {
+			desc = errCode
+		}
+		http.Redirect(w, r, "/?auth_error="+url.QueryEscape(desc), http.StatusFound)
+		return
+	}
+
+	state := r.URL.Query().Get("state")
+	code := r.URL.Query().Get("code")
+	tokens, targetAPI, err := s.oidc.ExchangeCode(r.Context(), state, code)
+	if err != nil {
+		s.logger.Warn("OIDC callback token exchange failed", zap.Error(err))
+		http.Redirect(w, r, "/?auth_error="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+
+	if _, err := s.apiClient.LoginWithOIDC(r.Context(), targetAPI, tokens, s.oidc); err != nil {
+		s.logger.Warn("OIDC session verification against Ayurami API failed", zap.Error(err))
+		http.Redirect(w, r, "/?auth_error="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+
+	http.Redirect(w, r, "/", http.StatusFound)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {

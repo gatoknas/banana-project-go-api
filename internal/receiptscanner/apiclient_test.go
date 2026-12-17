@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/service"
@@ -257,6 +258,110 @@ func TestFetchPurchase(t *testing.T) {
 			}
 			if !tt.wantErr && len(got.Details) != tt.wantItems {
 				t.Errorf("len(Details) = %d, want %d", len(got.Details), tt.wantItems)
+			}
+		})
+	}
+}
+
+type mockTokenRefresher struct {
+	tokens OIDCTokens
+	err    error
+	called bool
+}
+
+func (m *mockTokenRefresher) RefreshToken(ctx context.Context, refreshToken string) (OIDCTokens, error) {
+	m.called = true
+	return m.tokens, m.err
+}
+
+func TestHTTPAyuramiClient_LoginWithOIDCAndRefresh(t *testing.T) {
+	tests := []struct {
+		name         string
+		meStatus     int
+		meBody       string
+		accessToken  string
+		wantErr      bool
+		wantUsername string
+	}{
+		{
+			name:         "hydrates operator identity from /api/v1/me and refreshes expiring token in memory",
+			meStatus:     http.StatusOK,
+			meBody:       `{"id":7,"fullName":"Ana Admin","username":"ana","role":"ayurami-admin","isActive":true,"authProvider":"oidc"}`,
+			accessToken:  "tok-1",
+			wantUsername: "ana",
+		},
+		{
+			name:        "empty access token rejected",
+			accessToken: "",
+			wantErr:     true,
+		},
+		{
+			name:        "HTTP 403 from /api/v1/me rejected",
+			meStatus:    http.StatusForbidden,
+			meBody:      "Forbidden",
+			accessToken: "tok-deny",
+			wantErr:     true,
+		},
+		{
+			name:        "invalid JSON from /api/v1/me rejected",
+			meStatus:    http.StatusOK,
+			meBody:      "{bad",
+			accessToken: "tok-bad",
+			wantErr:     true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotAuthHeader string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAuthHeader = r.Header.Get("Authorization")
+				if r.URL.Path == "/api/v1/me" {
+					w.WriteHeader(tt.meStatus)
+					_, _ = w.Write([]byte(tt.meBody))
+					return
+				}
+				_, _ = w.Write([]byte("[]"))
+			}))
+			defer srv.Close()
+
+			refresher := &mockTokenRefresher{
+				tokens: OIDCTokens{
+					AccessToken:  "tok-new",
+					RefreshToken: "ref-2",
+					ExpiresAt:    time.Now().Add(30 * time.Minute),
+				},
+			}
+
+			c := NewHTTPAyuramiClient(srv.URL, srv.Client(), nil)
+			status, err := c.LoginWithOIDC(context.Background(), srv.URL, OIDCTokens{
+				AccessToken:  tt.accessToken,
+				RefreshToken: "ref-1",
+				ExpiresAt:    time.Now().Add(-1 * time.Second), // force refresh on next API call
+			}, refresher)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("LoginWithOIDC() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if status.Username != tt.wantUsername || status.AuthProvider != "oidc" {
+				t.Errorf("unexpected status: %+v", status)
+			}
+
+			if _, err := c.FetchCatalog(context.Background()); err != nil {
+				t.Fatalf("FetchCatalog() after OIDC login failed: %v", err)
+			}
+			if !refresher.called {
+				t.Errorf("expected expiring OIDC token to be refreshed automatically")
+			}
+			if gotAuthHeader != "Bearer tok-new" {
+				t.Errorf("expected refreshed bearer header, got %q", gotAuthHeader)
+			}
+
+			c.Logout()
+			if c.Status().Authenticated {
+				t.Errorf("expected Logout to clear in-memory OIDC session")
 			}
 		})
 	}
