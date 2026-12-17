@@ -1,35 +1,45 @@
 ---
 name: go-openapi-docs
-description: Triggers whenever a new Go API endpoint, handler, or router group is created, modified, or refactored. Ensures the latest version of OpenAPI/Swagger specs are generated or updated.
+description: Add or update swaggo OpenAPI annotations on net/http handlers and regenerate docs/ without CI drift. Use when adding or modifying HTTP endpoints, request/response models, or auth requirements.
 ---
 
-# Go OpenAPI Documentation Standard
+# Go OpenAPI / Swagger Standards (`banana-project-go-api`)
 
-You are an expert Go backend engineer. Every time you implement, modify, or extend a Go endpoint, you must strictly document it using the latest OpenAPI specification standard via standard code comments or declarative annotations.
+This API uses standard `net/http` handlers documented with `github.com/swaggo/swag` (`v1.16.6`), with root API metadata and `BearerAuth` security defined in `cmd/api/main.go`.
 
-## Execution Rules
+## Required Handler Annotations
 
-1. **Detect Framework:** Identify if the project is using `Gin`, `Fiber`, `Echo`, or standard `net/http`.
-2. **Declarative Annotation:** Generate appropriate documentation tags directly above the handler function (e.g., using `swag` / `swaggo` conventions for Go).
-3. **Spec Completeness:** Always include:
-   - `@Summary` and `@Description`
-   - `@Tags` (grouped logically)
-   - `@Accept json` and `@Produce json`
-   - `@Param` mapping path, query, or body structures
-   - `@Success` and `@Failure` responses pointing to exact Go structs
-4. **Validation:** If the workspace contains a script to regenerate the swagger files (e.g., `swag init`), run it in the terminal to verify the documentation compiles without errors.
+Add declarative `swaggo` comments directly above each `net/http` handler method:
 
-## Example Pattern
+- `@Summary` and `@Description` (mention required roles if auth-gated)
+- `@Tags` (logical resource group)
+- `@Accept json` (when reading a JSON body) and `@Produce json`
+- `@Security BearerAuth` (for authenticated routes)
+- `@Param` for path, query, and body inputs referencing exact `models.*` structs
+- `@Success` and `@Failure` status codes with accurate response types
+- `@Router /api/v1/<path> [<method>]`
+
+### Repo Pattern (`net/http`)
 
 ```go
-// @Summary      Create a new user
-// @Description  Takes a JSON payload to register a new system user
-// @Tags         users
-// @Accept       json
+// List handles GET /api/v1/categories
+// @Summary      List product categories
+// @Description  Retrieves all product categories ordered by ID. Requires ayurami-admin or ayurami-salesperson.
+// @Tags         categories
 // @Produce      json
-// @Param        user  body      models.CreateUserRequest  true  "User Payload"
-// @Success      201   {object}  models.UserResponse
-// @Failure      400   {object}  models.ErrorResponse
-// @Router       /users [post]
-func (h *Handler) CreateUser(c *gin.Context) { ... }
+// @Security     BearerAuth
+// @Success      200  {array}   models.Category
+// @Failure      500  {string}  string "Internal server error"
+// @Router       /api/v1/categories [get]
+func (h *CategoryHandler) List(w http.ResponseWriter, r *http.Request) { ... }
 ```
+
+## Regenerate & Verify (Matches CI `swagger-check.yml`)
+
+After any handler or model annotation change, regenerate `docs/` and confirm it builds cleanly:
+
+```bash
+go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/api/main.go -o docs
+```
+
+Verify `git status` includes the updated `docs/` files so `.github/workflows/swagger-check.yml` (`git diff --exit-code docs/`) passes in CI.

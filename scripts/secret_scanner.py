@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
 Secret and Sensitive Data Scanner for Git and Antigravity Lifecycle Hooks.
-Prevents accidental commits of credentials, private keys, API tokens, and .env files.
+Prevents accidental commits of credentials, private keys, API tokens, and .env files,
+and enforces deterministic PreToolUse guardrails for irreversible/bypass actions.
 """
 
 import sys
 import os
 import re
 import json
+import shlex
 import subprocess
-from typing import List, Tuple, Dict, Any
+from typing import List, Tuple, Optional
 
 # Ensure UTF-8 output on Windows consoles
 if hasattr(sys.stdout, "reconfigure"):
@@ -17,7 +19,7 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-# Filename patterns that should NEVER be committed (unless explicitly .example / .template)
+# Filename patterns that should NEVER be committed or read directly by agents (unless explicitly .example / .template)
 FORBIDDEN_FILE_PATTERNS = [
     # .env files except .env.example, .env.template, .env.sample, .env.dist
     (re.compile(r"(^|/|\\)\.env(\.(?!(example|template|sample|dist)$)[a-zA-Z0-9_\-\.]+)?$", re.IGNORECASE), "Environment variable / secrets file"),
@@ -50,10 +52,147 @@ SAFE_VALUE_PATTERNS = [
     re.compile(r"(?i)\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0)\b"),
 ]
 
+PROTECTED_BRANCHES = {"main", "master"}
+
 
 def is_safe_line(line: str) -> bool:
     for safe_pattern in SAFE_VALUE_PATTERNS:
         if safe_pattern.search(line):
+            return True
+    return False
+
+
+def match_forbidden_file(file_path: str) -> Optional[str]:
+    """Returns the violation description if file_path matches a forbidden secret file pattern."""
+    if not file_path:
+        return None
+    for pattern, desc in FORBIDDEN_FILE_PATTERNS:
+        if pattern.search(file_path):
+            return desc
+    return None
+
+
+def _split_shell_segments(cmd: str) -> List[List[str]]:
+    """Splits a shell command string into tokenized sub-commands across &&, ||, ;, |, and newlines."""
+    try:
+        lexer = shlex.shlex(cmd, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
+    except ValueError:
+        tokens = cmd.split()
+
+    segments: List[List[str]] = []
+    current: List[str] = []
+    for tok in tokens:
+        if tok in ("&&", "||", ";", "|"):
+            if current:
+                segments.append(current)
+                current = []
+            continue
+        # Handle separators glued to a token (e.g. "foo;git")
+        parts = re.split(r"(&&|\|\||[;\n])", tok)
+        for part in parts:
+            if part in ("&&", "||", ";", "\n"):
+                if current:
+                    segments.append(current)
+                    current = []
+            elif part:
+                current.append(part)
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _extract_git_subcommand(tokens: List[str]) -> Tuple[Optional[str], List[str]]:
+    """Returns (subcommand, remaining_args) if tokens invoke git, skipping leading git options."""
+    if not tokens:
+        return None, []
+    exe = os.path.basename(tokens[0]).lower()
+    if exe not in ("git", "git.exe"):
+        return None, []
+
+    idx = 1
+    opts_with_value = {"-c", "-C", "--git-dir", "--work-tree", "--namespace"}
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in opts_with_value:
+            idx += 2
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        return tok.lower(), tokens[idx + 1:]
+    return None, []
+
+
+def check_dangerous_git_command(cmd: str) -> Optional[str]:
+    """
+    Deterministically detects irreversible or gate-bypassing git commands:
+    - `git commit` with `--no-verify` or `-n`
+    - `git push` with `--force`, `-f`, `--force-with-lease`, or `+ref` targeting `main`/`master`
+    """
+    for seg in _split_shell_segments(cmd):
+        subcmd, args = _extract_git_subcommand(seg)
+        if subcmd == "commit":
+            skip_next = False
+            for tok in args:
+                if skip_next:
+                    skip_next = False
+                    continue
+                if tok in ("-m", "-F", "-c", "-C", "--message", "--file", "--author", "--date"):
+                    skip_next = True
+                    continue
+                if tok == "--no-verify":
+                    return "Blocked by Secret-Guard: bypassing pre-commit hooks with `git commit --no-verify` is prohibited."
+                if tok.startswith("-") and not tok.startswith("--") and "n" in tok[1:]:
+                    return "Blocked by Secret-Guard: bypassing pre-commit hooks with `git commit -n` is prohibited."
+
+        elif subcmd == "push":
+            has_force = False
+            positional: List[str] = []
+            skip_next = False
+            for tok in args:
+                if skip_next:
+                    skip_next = False
+                    continue
+                if tok in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
+                    skip_next = True
+                    continue
+                if tok in ("--force", "-f", "--force-with-lease") or tok.startswith("--force-with-lease="):
+                    has_force = True
+                    continue
+                if tok.startswith("-") and not tok.startswith("--") and "f" in tok[1:]:
+                    has_force = True
+                    continue
+                if not tok.startswith("-"):
+                    positional.append(tok)
+
+            # Check explicit forced refspec like `origin +main` or `+HEAD:main`
+            for ref in positional:
+                if ref.startswith("+"):
+                    target = ref.lstrip("+").split(":")[-1].replace("refs/heads/", "").lower()
+                    if target in PROTECTED_BRANCHES:
+                        return f"Blocked by Secret-Guard: force-pushing to protected branch '{target}' is prohibited."
+
+            if has_force:
+                targets = []
+                for ref in positional[1:]:  # positional[0] is typically remote (e.g. origin)
+                    target = ref.lstrip("+").split(":")[-1].replace("refs/heads/", "").lower()
+                    targets.append(target)
+                # Also check single positional arg in case someone wrote `git push --force main`
+                if len(positional) == 1 and positional[0].lower() in PROTECTED_BRANCHES:
+                    targets.append(positional[0].lower())
+                if any(t in PROTECTED_BRANCHES for t in targets):
+                    return "Blocked by Secret-Guard: force-pushing to protected branch (main/master) is prohibited."
+
+    return None
+
+
+def is_git_commit_command(cmd: str) -> bool:
+    for seg in _split_shell_segments(cmd):
+        subcmd, _ = _extract_git_subcommand(seg)
+        if subcmd == "commit":
             return True
     return False
 
@@ -84,9 +223,9 @@ def scan_staged_files(repo_cwd: str = ".") -> Tuple[List[str], List[str]]:
         return [], []
 
     for file_path in staged_files:
-        for pattern, desc in FORBIDDEN_FILE_PATTERNS:
-            if pattern.search(file_path):
-                filename_violations.append(f"Forbidden file staged: '{file_path}' ({desc})")
+        desc = match_forbidden_file(file_path)
+        if desc:
+            filename_violations.append(f"Forbidden file staged: '{file_path}' ({desc})")
 
     # 2. Check staged content additions
     try:
@@ -107,7 +246,7 @@ def scan_staged_files(repo_cwd: str = ".") -> Tuple[List[str], List[str]]:
         if line.startswith("+++ b/"):
             current_file = line[6:].strip()
             continue
-        
+
         # Skip scanner unit test fixtures and internal planning files
         if "scripts/tests/" in current_file.replace("\\", "/") or ".kilo/" in current_file.replace("\\", "/"):
             continue
@@ -161,19 +300,39 @@ def run_as_lifecycle_hook() -> int:
         if not input_data.strip():
             print(json.dumps({"decision": "allow"}))
             return 0
-        
+
         payload = json.loads(input_data)
         tool_call = payload.get("toolCall", {})
         tool_name = tool_call.get("name", "")
         tool_args = tool_call.get("args", {})
 
-        # If tool is run_command, check if it's committing
+        # 1. Block reading forbidden secret files directly
+        if tool_name in ("read_file", "view_file"):
+            target_path = (
+                tool_args.get("Path")
+                or tool_args.get("AbsolutePath")
+                or tool_args.get("path")
+                or ""
+            )
+            desc = match_forbidden_file(target_path)
+            if desc:
+                print(json.dumps({
+                    "decision": "deny",
+                    "reason": f"Blocked by Secret-Guard: reading forbidden secret file '{target_path}' ({desc}) is not allowed. Use .env.example or environment variables instead."
+                }))
+                return 0
+
+        # 2. Gate run_command for dangerous git flags and staged secrets
         if tool_name == "run_command":
             cmd = tool_args.get("CommandLine", "")
-            cwd = tool_args.get("Cwd", ".")
-            
-            # Check for git commit commands
-            if re.search(r"\bgit\s+commit\b", cmd, re.IGNORECASE):
+            cwd = tool_args.get("Cwd") or payload.get("cwd") or "."
+
+            dangerous_reason = check_dangerous_git_command(cmd)
+            if dangerous_reason:
+                print(json.dumps({"decision": "deny", "reason": dangerous_reason}))
+                return 0
+
+            if is_git_commit_command(cmd):
                 file_viols, content_viols = scan_staged_files(cwd)
                 all_viols = file_viols + content_viols
                 if all_viols:
