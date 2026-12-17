@@ -207,6 +207,25 @@ definitions:
       unit:
         type: string
     type: object
+  models.MeResponse:
+    properties:
+      authProvider:
+        type: string
+      email:
+        type: string
+      externalSub:
+        type: string
+      fullName:
+        type: string
+      id:
+        type: integer
+      isActive:
+        type: boolean
+      role:
+        type: string
+      username:
+        type: string
+    type: object
   models.PaginatedSalesResponse:
     properties:
       data:
@@ -585,6 +604,14 @@ definitions:
       createdAt:
         description: 'CreatedAt is the registration timestamp (Spanish: Creado En).'
         type: string
+      email:
+        description: 'Email is the operator''s email address synced from Authentik
+          (Spanish: Correo Electrónico).'
+        type: string
+      externalSub:
+        description: 'ExternalSub is the immutable OIDC subject identifier from Authentik
+          (Spanish: Identificador Externo OIDC).'
+        type: string
       fullName:
         description: 'FullName is the operator''s real name (Spanish: Nombre Completo).'
         type: string
@@ -595,7 +622,7 @@ definitions:
         description: 'IsActive defines if the user account is enabled (Spanish: Activo).'
         type: boolean
       role:
-        description: 'Role is the authorization role (e.g. Administrator, Cajero)
+        description: 'Role is the authorization role (e.g. ayurami-admin, ayurami-salesperson)
           (Spanish: Rol).'
         type: string
       username:
@@ -714,6 +741,8 @@ definitions:
     type: object
   service.UserRequest:
     properties:
+      email:
+        type: string
       fullName:
         type: string
       isActive:
@@ -904,6 +933,34 @@ paths:
       summary: Sync bank receipts from Google Sheets
       tags:
       - email-receipts
+  /api/v1/me:
+    get:
+      description: Returns the resolved local user profile, role, email, and authentication
+        provider (oidc or legacy) for the caller. Requires ayurami-admin or ayurami-salesperson.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.MeResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            type: string
+        "404":
+          description: User not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      security:
+      - BearerAuth: []
+      summary: Get current authenticated user
+      tags:
+      - users
   /api/v1/products:
     get:
       description: Retrieves all products ordered alphabetically by name. Requires
@@ -1728,7 +1785,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Authenticates a user and returns a JWT token.
+      deprecated: true
+      description: 'Deprecated: use Authentik OIDC PKCE at https://auth.ayurami.com.
+        Authenticates a legacy local user and returns an HS256 JWT pair while AUTH_MODE
+        is legacy or dual.'
       parameters:
       - description: User Credentials
         in: body
@@ -1759,14 +1819,16 @@ paths:
           description: Internal server error
           schema:
             type: string
-      summary: User Login
+      summary: User Login (Deprecated)
       tags:
       - auth
   /refresh:
     post:
       consumes:
       - application/json
-      description: Generates a new token pair using a valid refresh token.
+      deprecated: true
+      description: 'Deprecated: use Authentik OIDC refresh tokens. Generates a new
+        legacy HS256 token pair while AUTH_MODE is legacy or dual.'
       parameters:
       - description: Refresh Token
         in: body
@@ -1789,7 +1851,7 @@ paths:
           description: 'Unauthorized: invalid refresh token'
           schema:
             type: string
-      summary: Refresh JWT Token
+      summary: Refresh JWT Token (Deprecated)
       tags:
       - auth
   /status:
@@ -1815,7 +1877,8 @@ paths:
       - system
 securityDefinitions:
   BearerAuth:
-    description: Type "Bearer " followed by the JWT obtained from POST /login.
+    description: Type "Bearer " followed by an Authentik OIDC access token (or legacy
+      JWT during dual-auth migration).
     in: header
     name: Authorization
     type: apiKey

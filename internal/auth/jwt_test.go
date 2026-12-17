@@ -80,4 +80,17 @@ func TestJWT(t *testing.T) {
 			t.Errorf("expected error for invalid token, got nil")
 		}
 	})
+
+	t.Run("empty JWT_SECRET fails closed", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", "")
+		if _, err := GenerateToken(1, "admin", "ayurami-admin"); err == nil {
+			t.Errorf("expected error from GenerateToken with empty JWT_SECRET")
+		}
+		if _, err := GenerateRefreshToken(1, "admin", "ayurami-admin"); err == nil {
+			t.Errorf("expected error from GenerateRefreshToken with empty JWT_SECRET")
+		}
+		if _, err := ValidateToken("a.b.c"); err == nil {
+			t.Errorf("expected error from ValidateToken with empty JWT_SECRET")
+		}
+	})
 }
