@@ -7,6 +7,7 @@ import (
 
 	"org.banana.project/api/internal/models"
 	"org.banana.project/api/internal/repository"
+	"org.banana.project/api/internal/sheets"
 )
 
 type DashboardService struct {
@@ -79,9 +80,12 @@ func (s *DashboardService) GetDashboardStats(ctx context.Context, fromStr, toStr
 		return nil, err
 	}
 
-	// 6. Purchases vs Sales (past 6 months)
-	sixMonthsAgo := now.AddDate(0, -5, 0).Format("2006-01")
-	purchasesVsSales, err := s.repo.GetPurchasesVsSales(ctx, sixMonthsAgo)
+	// 6. Purchases vs Sales (continuous past 6 calendar months in Colombia timezone)
+	nowCOT := now.In(sheets.Colombia)
+	firstOfCurrentMonth := time.Date(nowCOT.Year(), nowCOT.Month(), 1, 0, 0, 0, 0, sheets.Colombia)
+	sixMonthsStart := firstOfCurrentMonth.AddDate(0, -5, 0)
+	sixMonthsEnd := firstOfCurrentMonth.AddDate(0, 1, 0)
+	purchasesVsSales, err := s.repo.GetPurchasesVsSales(ctx, sixMonthsStart, sixMonthsEnd)
 	if err != nil {
 		return nil, err
 	}

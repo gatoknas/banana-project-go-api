@@ -3,10 +3,12 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"sort"
 	"time"
 
 	"org.banana.project/api/internal/models"
+	"org.banana.project/api/internal/sheets"
 )
 
 type DashboardRepository interface {
@@ -15,7 +17,7 @@ type DashboardRepository interface {
 	GetPaymentMethodBreakdown(ctx context.Context, from, to time.Time) ([]models.PaymentMethodEntry, error)
 	GetTopProducts(ctx context.Context, from, to time.Time, limit int) ([]models.TopProductEntry, error)
 	GetCategoryBreakdown(ctx context.Context, from, to time.Time) ([]models.CategoryEntry, error)
-	GetPurchasesVsSales(ctx context.Context, fromMonth string) ([]models.PurchasesVsSalesEntry, error)
+	GetPurchasesVsSales(ctx context.Context, from, to time.Time) ([]models.PurchasesVsSalesEntry, error)
 	GetIncomeVsPurchasesChart(ctx context.Context, from, to time.Time) ([]models.IncomeVsPurchasesChartEntry, error)
 	GetInventoryAlerts(ctx context.Context, limit int) ([]models.InventoryAlertEntry, error)
 }
@@ -198,82 +200,95 @@ func (r *SQLDashboardRepository) GetCategoryBreakdown(ctx context.Context, from,
 	return entries, rows.Err()
 }
 
-func (r *SQLDashboardRepository) GetPurchasesVsSales(ctx context.Context, fromMonth string) ([]models.PurchasesVsSalesEntry, error) {
-	// Query monthly sales
+// GetPurchasesVsSales returns a continuous chronological monthly series comparing
+// purchases against combined revenue (POS sales + bank email_receipts) in Colombia time
+// over the half-open window [from, to). Empty months within the range are zero-filled.
+func (r *SQLDashboardRepository) GetPurchasesVsSales(ctx context.Context, from, to time.Time) ([]models.PurchasesVsSalesEntry, error) {
+	if !from.Before(to) {
+		return []models.PurchasesVsSalesEntry{}, nil
+	}
+
+	fromCOT := from.In(sheets.Colombia)
+	toCOT := to.In(sheets.Colombia)
+	startMonth := time.Date(fromCOT.Year(), fromCOT.Month(), 1, 0, 0, 0, 0, sheets.Colombia)
+
+	monthCount := (toCOT.Year()-startMonth.Year())*12 + int(toCOT.Month()-startMonth.Month())
+	if toCOT.Day() > 1 || toCOT.Hour() > 0 || toCOT.Minute() > 0 || toCOT.Second() > 0 || toCOT.Nanosecond() > 0 {
+		monthCount++
+	}
+	if monthCount < 1 {
+		monthCount = 1
+	}
+
+	// Query monthly combined sales (POS sales + email_receipts) in America/Bogota
 	salesQuery := `
-		SELECT TO_CHAR(sale_date, 'YYYY-MM') AS month,
-		       COALESCE(SUM(total_amount), 0) AS sales
-		FROM sales
-		WHERE TO_CHAR(sale_date, 'YYYY-MM') >= $1
-		GROUP BY TO_CHAR(sale_date, 'YYYY-MM')
+		SELECT month, COALESCE(SUM(amount), 0) AS sales
+		FROM (
+			SELECT TO_CHAR(sale_date AT TIME ZONE 'America/Bogota', 'YYYY-MM') AS month,
+			       total_amount AS amount
+			FROM sales
+			WHERE sale_date >= $1 AND sale_date < $2
+			UNION ALL
+			SELECT TO_CHAR(COALESCE(transaction_date, received_at) AT TIME ZONE 'America/Bogota', 'YYYY-MM') AS month,
+			       COALESCE(amount, 0) AS amount
+			FROM email_receipts
+			WHERE COALESCE(transaction_date, received_at) >= $1
+			  AND COALESCE(transaction_date, received_at) < $2
+		) AS combined_sales
+		GROUP BY month
 		ORDER BY month ASC`
 
-	salesRows, err := r.db.QueryContext(ctx, salesQuery, fromMonth)
+	salesRows, err := r.db.QueryContext(ctx, salesQuery, from, to)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to query monthly sales and receipts: %w", err)
 	}
 	defer salesRows.Close()
 
-	salesMap := make(map[string]float64)
+	salesMap := make(map[string]float64, monthCount)
 	for salesRows.Next() {
 		var m string
 		var amt float64
 		if err := salesRows.Scan(&m, &amt); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to scan monthly sales row: %w", err)
 		}
 		salesMap[m] = amt
 	}
+	if err := salesRows.Err(); err != nil {
+		return nil, fmt.Errorf("monthly sales rows iteration error: %w", err)
+	}
 
-	// Query monthly purchases
+	// Query monthly purchases in America/Bogota
 	purchasesQuery := `
-		SELECT TO_CHAR(purchase_date, 'YYYY-MM') AS month,
+		SELECT TO_CHAR(purchase_date AT TIME ZONE 'America/Bogota', 'YYYY-MM') AS month,
 		       COALESCE(SUM(total_amount), 0) AS purchases
 		FROM purchases
-		WHERE TO_CHAR(purchase_date, 'YYYY-MM') >= $1
-		GROUP BY TO_CHAR(purchase_date, 'YYYY-MM')
+		WHERE purchase_date >= $1 AND purchase_date < $2
+		GROUP BY TO_CHAR(purchase_date AT TIME ZONE 'America/Bogota', 'YYYY-MM')
 		ORDER BY month ASC`
 
-	purchasesRows, err := r.db.QueryContext(ctx, purchasesQuery, fromMonth)
+	purchasesRows, err := r.db.QueryContext(ctx, purchasesQuery, from, to)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to query monthly purchases: %w", err)
 	}
 	defer purchasesRows.Close()
 
-	purchasesMap := make(map[string]float64)
+	purchasesMap := make(map[string]float64, monthCount)
 	for purchasesRows.Next() {
 		var m string
 		var amt float64
 		if err := purchasesRows.Scan(&m, &amt); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to scan monthly purchases row: %w", err)
 		}
 		purchasesMap[m] = amt
 	}
-
-	// Combine all unique months in sorted order
-	monthsSet := make(map[string]struct{})
-	for m := range salesMap {
-		monthsSet[m] = struct{}{}
-	}
-	for m := range purchasesMap {
-		monthsSet[m] = struct{}{}
+	if err := purchasesRows.Err(); err != nil {
+		return nil, fmt.Errorf("monthly purchases rows iteration error: %w", err)
 	}
 
-	entries := make([]models.PurchasesVsSalesEntry, 0, len(monthsSet))
-	// Generate months slice sorted
-	var sortedMonths []string
-	for m := range monthsSet {
-		sortedMonths = append(sortedMonths, m)
-	}
-	// Sort ascending
-	for i := 0; i < len(sortedMonths); i++ {
-		for j := i + 1; j < len(sortedMonths); j++ {
-			if sortedMonths[i] > sortedMonths[j] {
-				sortedMonths[i], sortedMonths[j] = sortedMonths[j], sortedMonths[i]
-			}
-		}
-	}
-
-	for _, m := range sortedMonths {
+	// Build continuous chronological monthly series (zero-filling months with no activity)
+	entries := make([]models.PurchasesVsSalesEntry, 0, monthCount)
+	for cur := startMonth; cur.Before(toCOT); cur = cur.AddDate(0, 1, 0) {
+		m := cur.Format("2006-01")
 		entries = append(entries, models.PurchasesVsSalesEntry{
 			Month:     m,
 			Purchases: purchasesMap[m],

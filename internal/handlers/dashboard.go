@@ -25,7 +25,7 @@ func NewDashboardHandler(s *service.DashboardService, logger *zap.Logger) *Dashb
 
 // GetStats handles GET /api/v1/dashboard/stats
 // @Summary      Get aggregated dashboard stats
-// @Description  Returns executive KPIs, sales timeline, payment method breakdown, top products, category distribution, purchases vs sales, and inventory stock alerts. Requires the ayurami-admin or ayurami-salesperson role.
+// @Description  Returns executive KPIs, sales timeline, payment method breakdown, top products, category distribution, continuous 6-month purchases vs combined sales (POS sales + email receipts in America/Bogota), and inventory stock alerts. Requires the ayurami-admin or ayurami-salesperson role.
 // @Tags         dashboard
 // @Produce      json
 // @Security     BearerAuth
