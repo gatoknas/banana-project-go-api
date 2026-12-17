@@ -2,11 +2,11 @@
   "secret-guard": {
     "PreToolUse": [
       {
-        "matcher": "run_command",
+        "matcher": "run_command|read_file|view_file",
         "hooks": [
           {
             "type": "command",
-            "command": "python ./scripts/secret_scanner.py --hook",
+            "command": "python ../scripts/secret_scanner.py --hook",
             "timeout": 15
           }
         ]
@@ -16,7 +16,7 @@
   "codegraph-auto-sync": {
     "PostToolUse": [
       {
-        "matcher": "replace_file_content|write_to_file|multi_replace_file_content",
+        "matcher": "edit_file|write_file|replace_file_content|write_to_file|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
@@ -35,4 +35,3 @@
     ]
   }
 }
-
