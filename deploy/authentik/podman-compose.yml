@@ -1,0 +1,91 @@
+# Banana Project (Ayurami) — Self-Hosted Authentik OIDC IdP (2025.10+, PostgreSQL-only)
+#
+# Deployment target: Hostinger KVM 2 VPS (Podman) behind Caddy at https://auth.ayurami.com
+# Security posture:
+#   - Bound strictly to VPS loopback (127.0.0.1:9000); Caddy terminates public TLS (:443).
+#   - Dedicated PostgreSQL 16 container (authentik_db) isolated from banana_project_db.
+#   - No Redis required (Authentik 2025.10+ stores sessions/tasks/cache in PostgreSQL).
+#   - Worker runs without Docker/Podman socket access (embedded OIDC only, least privilege).
+#   - Zero hardcoded secrets: copy .env.example -> .env on the VPS and generate strong values.
+
+services:
+  authentik-postgres:
+    image: docker.io/library/postgres:16-alpine
+    container_name: authentik-postgres
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    environment:
+      POSTGRES_USER: ${PG_USER:-authentik}
+      POSTGRES_DB: ${PG_DB:-authentik}
+      POSTGRES_PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+    volumes:
+      - authentik-pgdata:/var/lib/postgresql/data
+    networks:
+      - authentik-net
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-2025.10}
+    container_name: authentik-server
+    restart: unless-stopped
+    command: server
+    env_file:
+      - .env
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__USER: ${PG_USER:-authentik}
+      AUTHENTIK_POSTGRESQL__NAME: ${PG_DB:-authentik}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: ${AUTHENTIK_ERROR_REPORTING__ENABLED:-false}
+      AUTHENTIK_LOG_LEVEL: ${AUTHENTIK_LOG_LEVEL:-info}
+    volumes:
+      - authentik-media:/media
+      - ./custom-templates:/templates:Z
+      - ./blueprints:/blueprints/custom:ro,Z
+    ports:
+      - "127.0.0.1:${AUTHENTIK_LISTEN_PORT:-9000}:9000"
+    depends_on:
+      authentik-postgres:
+        condition: service_healthy
+    networks:
+      - authentik-net
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-2025.10}
+    container_name: authentik-worker
+    restart: unless-stopped
+    command: worker
+    env_file:
+      - .env
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__USER: ${PG_USER:-authentik}
+      AUTHENTIK_POSTGRESQL__NAME: ${PG_DB:-authentik}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS must be set in .env}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY must be set in .env}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: ${AUTHENTIK_ERROR_REPORTING__ENABLED:-false}
+      AUTHENTIK_LOG_LEVEL: ${AUTHENTIK_LOG_LEVEL:-info}
+    volumes:
+      - authentik-media:/media
+      - authentik-certs:/certs
+      - ./custom-templates:/templates:Z
+      - ./blueprints:/blueprints/custom:ro,Z
+    depends_on:
+      authentik-postgres:
+        condition: service_healthy
+    networks:
+      - authentik-net
+
+volumes:
+  authentik-pgdata:
+  authentik-media:
+  authentik-certs:
+
+networks:
+  authentik-net:
+    driver: bridge
