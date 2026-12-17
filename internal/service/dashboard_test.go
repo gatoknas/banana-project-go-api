@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"org.banana.project/api/internal/models"
+	"org.banana.project/api/internal/sheets"
 )
 
 type mockDashboardRepo struct {
@@ -15,7 +16,7 @@ type mockDashboardRepo struct {
 	getPaymentMethodBreakdownFn func(ctx context.Context, from, to time.Time) ([]models.PaymentMethodEntry, error)
 	getTopProductsFn           func(ctx context.Context, from, to time.Time, limit int) ([]models.TopProductEntry, error)
 	getCategoryBreakdownFn     func(ctx context.Context, from, to time.Time) ([]models.CategoryEntry, error)
-	getPurchasesVsSalesFn      func(ctx context.Context, fromMonth string) ([]models.PurchasesVsSalesEntry, error)
+	getPurchasesVsSalesFn      func(ctx context.Context, from, to time.Time) ([]models.PurchasesVsSalesEntry, error)
 	getInventoryAlertsFn       func(ctx context.Context, limit int) ([]models.InventoryAlertEntry, error)
 	getIncomeVsPurchasesChartFn func(ctx context.Context, from, to time.Time) ([]models.IncomeVsPurchasesChartEntry, error)
 }
@@ -55,9 +56,9 @@ func (m *mockDashboardRepo) GetCategoryBreakdown(ctx context.Context, from, to t
 	return []models.CategoryEntry{{CategoryID: 1, CategoryName: "Beverages", TotalRevenue: 50000, Count: 10}}, nil
 }
 
-func (m *mockDashboardRepo) GetPurchasesVsSales(ctx context.Context, fromMonth string) ([]models.PurchasesVsSalesEntry, error) {
+func (m *mockDashboardRepo) GetPurchasesVsSales(ctx context.Context, from, to time.Time) ([]models.PurchasesVsSalesEntry, error) {
 	if m.getPurchasesVsSalesFn != nil {
-		return m.getPurchasesVsSalesFn(ctx, fromMonth)
+		return m.getPurchasesVsSalesFn(ctx, from, to)
 	}
 	return []models.PurchasesVsSalesEntry{{Month: "2026-09", Purchases: 20000, Sales: 50000}}, nil
 }
@@ -186,7 +187,7 @@ func TestDashboardService_GetDashboardStats(t *testing.T) {
 		{
 			name: "error from repository GetPurchasesVsSales",
 			repo: &mockDashboardRepo{
-				getPurchasesVsSalesFn: func(ctx context.Context, fromMonth string) ([]models.PurchasesVsSalesEntry, error) {
+				getPurchasesVsSalesFn: func(ctx context.Context, from, to time.Time) ([]models.PurchasesVsSalesEntry, error) {
 					return nil, errors.New("purchases vs sales error")
 				},
 			},
@@ -194,6 +195,26 @@ func TestDashboardService_GetDashboardStats(t *testing.T) {
 			toStr:     "2026-09-25",
 			wantErr:   true,
 			errSubstr: "purchases vs sales error",
+		},
+		{
+			name: "passes continuous 6-month COT window to GetPurchasesVsSales",
+			repo: &mockDashboardRepo{
+				getPurchasesVsSalesFn: func(ctx context.Context, from, to time.Time) ([]models.PurchasesVsSalesEntry, error) {
+					fromCOT := from.In(sheets.Colombia)
+					toCOT := to.In(sheets.Colombia)
+					if fromCOT.Day() != 1 || fromCOT.Hour() != 0 || toCOT.Day() != 1 || toCOT.Hour() != 0 {
+						return nil, errors.New("expected month-boundary COT timestamps")
+					}
+					monthsDiff := (toCOT.Year()-fromCOT.Year())*12 + int(toCOT.Month()-fromCOT.Month())
+					if monthsDiff != 6 {
+						return nil, errors.New("expected exact 6-month window")
+					}
+					return []models.PurchasesVsSalesEntry{{Month: fromCOT.Format("2006-01"), Purchases: 1000, Sales: 2000}}, nil
+				},
+			},
+			fromStr: "2026-09-01",
+			toStr:   "2026-09-25",
+			wantErr: false,
 		},
 		{
 			name: "error from repository GetInventoryAlerts",

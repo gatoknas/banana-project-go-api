@@ -53,7 +53,7 @@ func (m *mockDashboardRepoForHandler) GetCategoryBreakdown(ctx context.Context, 
 	return []models.CategoryEntry{{CategoryID: 1, CategoryName: "Bebidas", TotalRevenue: 150000, Count: 10}}, nil
 }
 
-func (m *mockDashboardRepoForHandler) GetPurchasesVsSales(ctx context.Context, fromMonth string) ([]models.PurchasesVsSalesEntry, error) {
+func (m *mockDashboardRepoForHandler) GetPurchasesVsSales(ctx context.Context, from, to time.Time) ([]models.PurchasesVsSalesEntry, error) {
 	if m.fail {
 		return nil, errors.New("db error")
 	}

@@ -757,7 +757,8 @@ paths:
   /api/v1/dashboard/stats:
     get:
       description: Returns executive KPIs, sales timeline, payment method breakdown,
-        top products, category distribution, purchases vs sales, and inventory stock
+        top products, category distribution, continuous 6-month purchases vs combined
+        sales (POS sales + email receipts in America/Bogota), and inventory stock
         alerts. Requires the ayurami-admin or ayurami-salesperson role.
       parameters:
       - description: Start date filter (YYYY-MM-DD)
