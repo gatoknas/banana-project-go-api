@@ -1,0 +1,210 @@
+version: 1
+metadata:
+  name: Ayurami Banana Project IAM Blueprint
+  labels:
+    blueprints.goauthentik.io/instantiate: "true"
+entries:
+  # ===========================================================================
+  # 1. Strong Password Policy
+  # ===========================================================================
+  - model: authentik_policies_password.passwordpolicy
+    id: ayurami-strong-password-policy
+    state: present
+    identifiers:
+      name: "ayurami-strong-password-policy"
+    attrs:
+      name: "ayurami-strong-password-policy"
+      length_min: 12
+      amount_uppercase: 1
+      amount_lowercase: 1
+      amount_digits: 1
+      amount_symbols: 0
+      check_zxcvbn: true
+      zxcvbn_score_threshold: 2
+      check_have_i_been_pwned: true
+      error_message: "La contraseña debe tener al menos 12 caracteres, incluir mayúsculas, minúsculas y números, y no aparecer en filtraciones públicas."
+
+  # ===========================================================================
+  # 2. RBAC Groups (Mapped 1-to-1 to Go API middleware.RequireRoles)
+  # ===========================================================================
+  - model: authentik_core.group
+    id: group-ayurami-admin
+    state: present
+    identifiers:
+      name: "ayurami-admin"
+    attrs:
+      name: "ayurami-admin"
+      is_superuser: false
+
+  - model: authentik_core.group
+    id: group-ayurami-salesperson
+    state: present
+    identifiers:
+      name: "ayurami-salesperson"
+    attrs:
+      name: "ayurami-salesperson"
+      is_superuser: false
+
+  # ===========================================================================
+  # 3. OIDC Provider & Application: Ayurami Web Admin (Vue 3 SPA - Public PKCE)
+  # ===========================================================================
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-ayurami-web
+    state: present
+    identifiers:
+      name: "ayurami-web-oidc"
+    attrs:
+      name: "ayurami-web-oidc"
+      client_type: "public"
+      client_id: "ayurami-web"
+      sub_mode: "user_uuid"
+      include_claims_in_id_token: true
+      access_token_validity: "minutes=30"
+      refresh_token_validity: "days=14"
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      redirect_uris:
+        - url: "https://admin.ayurami.com/auth/callback"
+          matching_mode: "strict"
+        - url: "http://localhost:8081/auth/callback"
+          matching_mode: "strict"
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-email"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-offline_access"]]
+
+  - model: authentik_core.application
+    id: app-ayurami-web
+    state: present
+    identifiers:
+      slug: "ayurami-web"
+    attrs:
+      name: "Ayurami Web Admin"
+      slug: "ayurami-web"
+      protocol_provider: !KeyOf provider-ayurami-web
+      meta_launch_url: "https://admin.ayurami.com"
+      meta_description: "Panel administrativo de Ayurami (Vue 3)"
+      open_in_new_tab: false
+
+  # ===========================================================================
+  # 4. OIDC Provider & Application: Banana Mobile POS (Android AppAuth PKCE)
+  # ===========================================================================
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-ayurami-mobile-pos
+    state: present
+    identifiers:
+      name: "ayurami-mobile-pos-oidc"
+    attrs:
+      name: "ayurami-mobile-pos-oidc"
+      client_type: "public"
+      client_id: "ayurami-mobile-pos"
+      sub_mode: "user_uuid"
+      include_claims_in_id_token: true
+      access_token_validity: "minutes=30"
+      refresh_token_validity: "days=30"
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      redirect_uris:
+        - url: "com.ayurami.pos://auth/callback"
+          matching_mode: "strict"
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-email"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-offline_access"]]
+
+  - model: authentik_core.application
+    id: app-ayurami-mobile-pos
+    state: present
+    identifiers:
+      slug: "ayurami-mobile-pos"
+    attrs:
+      name: "Banana Mobile POS"
+      slug: "ayurami-mobile-pos"
+      protocol_provider: !KeyOf provider-ayurami-mobile-pos
+      meta_description: "Punto de venta móvil por voz (Android Kotlin)"
+
+  # ===========================================================================
+  # 5. OIDC Provider & Application: Local AI Receipt Scanner (Loopback PKCE)
+  # ===========================================================================
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-ayurami-receipt-scanner
+    state: present
+    identifiers:
+      name: "ayurami-receipt-scanner-oidc"
+    attrs:
+      name: "ayurami-receipt-scanner-oidc"
+      client_type: "public"
+      client_id: "ayurami-receipt-scanner"
+      sub_mode: "user_uuid"
+      include_claims_in_id_token: true
+      access_token_validity: "minutes=30"
+      refresh_token_validity: "hours=12"
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      redirect_uris:
+        - url: "http://127.0.0.1:8095/auth/callback"
+          matching_mode: "strict"
+        - url: "http://localhost:8095/auth/callback"
+          matching_mode: "strict"
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-email"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-offline_access"]]
+
+  - model: authentik_core.application
+    id: app-ayurami-receipt-scanner
+    state: present
+    identifiers:
+      slug: "ayurami-receipt-scanner"
+    attrs:
+      name: "Ayurami Receipt Scanner"
+      slug: "ayurami-receipt-scanner"
+      protocol_provider: !KeyOf provider-ayurami-receipt-scanner
+      meta_description: "Escáner local de facturas con IA (Ollama)"
+
+  # ===========================================================================
+  # 6. OIDC Provider & Application: Bruno API Collection (Dev / QA PKCE)
+  # ===========================================================================
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-ayurami-bruno
+    state: present
+    identifiers:
+      name: "ayurami-bruno-oidc"
+    attrs:
+      name: "ayurami-bruno-oidc"
+      client_type: "public"
+      client_id: "ayurami-bruno"
+      sub_mode: "user_uuid"
+      include_claims_in_id_token: true
+      access_token_validity: "minutes=30"
+      refresh_token_validity: "days=7"
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      redirect_uris:
+        - url: "http://127.0.0.1:8080/auth/callback"
+          matching_mode: "strict"
+        - url: "https://oauth.usebruno.com/callback"
+          matching_mode: "strict"
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-email"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-offline_access"]]
+
+  - model: authentik_core.application
+    id: app-ayurami-bruno
+    state: present
+    identifiers:
+      slug: "ayurami-bruno"
+    attrs:
+      name: "Ayurami Bruno API Collection"
+      slug: "ayurami-bruno"
+      protocol_provider: !KeyOf provider-ayurami-bruno
+      meta_description: "Suite de pruebas API en Bruno"
